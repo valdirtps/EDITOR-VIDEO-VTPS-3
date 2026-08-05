@@ -1,0 +1,8 @@
+{
+  "name": "Remix Video Editor VTPS",
+  "description": "A professional-grade web-based video editor with multi-track timeline, effects, transitions, and FFmpeg rendering.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
