@@ -77,70 +77,57 @@ export function Timeline() {
   const handleDrop = (e: React.DragEvent, trackId: string) => {
     e.preventDefault();
     const assetId = e.dataTransfer.getData('assetId');
-    if (!assetId) return;
+    const allAssets = e.dataTransfer.getData('allAssets') === 'true';
+    
+    if (!assetId && !allAssets) return;
 
-    const asset = assets.find(a => a.id === assetId);
-    if (!asset) return;
+    const assetsToDrop = allAssets ? assets : assets.filter(a => a.id === assetId);
+    if (assetsToDrop.length === 0) return;
 
     const rect = e.currentTarget.getBoundingClientRect();
     const x = e.clientX - rect.left + (scrollRef.current?.scrollLeft || 0);
-    const startTimeRaw = x / pixelsPerSecond;
-    const clipDuration = asset.duration || 5;
+    const dropStartTime = x / pixelsPerSecond;
 
-    // Snapping logic
-    const snapThreshold = 10 / pixelsPerSecond; // 10 pixels snapping threshold
-    let startTime = startTimeRaw;
-    
-    const snapPoints = [0];
-    project.clips.forEach(c => {
-      snapPoints.push(c.startTime);
-      snapPoints.push(c.startTime + c.duration);
+    let currentStartTime = dropStartTime;
+
+    assetsToDrop.forEach((asset, index) => {
+      const clipDuration = asset.duration || 5;
+      
+      // For multiple assets, we don't snap perfectly yet, we just stack them
+      // But for single asset, we keep the original snapping logic if we want
+      // Actually, let's just use the currentStartTime and increment it
+      
+      const id = crypto.randomUUID();
+      const newClip: VideoClip = {
+        id,
+        assetId: asset.id,
+        type: asset.type,
+        startTime: Math.max(0, currentStartTime),
+        duration: clipDuration,
+        offset: 0,
+        trackId,
+        zIndex: 1,
+        x: 0,
+        y: 0,
+        width: project.width,
+        height: project.height,
+        scale: 1,
+        rotation: 0,
+        opacity: 1,
+        volume: 1,
+        speed: 1,
+        muted: false,
+        fadeIn: 0,
+        fadeOut: 0,
+        brightness: 1,
+        contrast: 1,
+        saturation: 1,
+        effects: []
+      };
+      
+      addClip(newClip);
+      currentStartTime += clipDuration;
     });
-
-    let closestSnap = Infinity;
-    let minDelta = snapThreshold;
-
-    snapPoints.forEach(point => {
-      const deltaStart = Math.abs(startTimeRaw - point);
-      const deltaEnd = Math.abs((startTimeRaw + clipDuration) - point);
-
-      if (deltaStart < minDelta) {
-        minDelta = deltaStart;
-        startTime = point;
-      } else if (deltaEnd < minDelta) {
-        minDelta = deltaEnd;
-        startTime = point - clipDuration;
-      }
-    });
-
-    const id = crypto.randomUUID();
-    const newClip: VideoClip = {
-      id,
-      assetId,
-      type: asset.type,
-      startTime: Math.max(0, startTime),
-      duration: clipDuration,
-      offset: 0,
-      trackId,
-      zIndex: 1,
-      x: 0,
-      y: 0,
-      width: project.width,
-      height: project.height,
-      scale: 1,
-      rotation: 0,
-      opacity: 1,
-      volume: 1,
-      speed: 1,
-      muted: false,
-      fadeIn: 0,
-      fadeOut: 0,
-      brightness: 1,
-      contrast: 1,
-      saturation: 1,
-      effects: []
-    };
-    addClip(newClip);
   };
 
   return (

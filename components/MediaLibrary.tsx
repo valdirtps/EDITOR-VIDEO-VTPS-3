@@ -8,7 +8,8 @@ import {
   Music, 
   FileText,
   Upload,
-  Trash2
+  Trash2,
+  GripVertical
 } from 'lucide-react';
 import { useVideoStore } from '@/store/useVideoStore';
 import { MediaAsset } from '@/types/video';
@@ -76,13 +77,28 @@ export function MediaLibrary() {
     <div className="flex flex-col h-full bg-zinc-900 border-r border-zinc-800">
       <div className="p-4 border-b border-zinc-800 flex items-center justify-between">
         <h2 className="text-sm font-semibold text-zinc-400 uppercase tracking-wider">Mídia</h2>
-        <button 
-          onClick={() => fileInputRef.current?.click()}
-          className="p-1 hover:bg-zinc-800 rounded-md text-blue-500 transition-colors"
-          title="Importar Mídia"
-        >
-          <Plus size={20} />
-        </button>
+        <div className="flex items-center gap-2">
+          {assets.length > 0 && (
+            <div 
+              draggable
+              onDragStart={(e) => {
+                e.dataTransfer.setData('allAssets', 'true');
+              }}
+              className="p-1 hover:bg-zinc-800 rounded-md text-zinc-400 hover:text-blue-500 transition-colors cursor-grab active:cursor-grabbing flex items-center gap-1 border border-zinc-800 hover:border-blue-500/50 px-2"
+              title="Arrastar todos os clipes"
+            >
+              <GripVertical size={16} />
+              <span className="text-[10px] font-bold">TUDO</span>
+            </div>
+          )}
+          <button 
+            onClick={() => fileInputRef.current?.click()}
+            className="p-1 hover:bg-zinc-800 rounded-md text-blue-500 transition-colors"
+            title="Importar Mídia"
+          >
+            <Plus size={20} />
+          </button>
+        </div>
         <input 
           type="file" 
           ref={fileInputRef} 
