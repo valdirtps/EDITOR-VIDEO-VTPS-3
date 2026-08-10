@@ -17,6 +17,7 @@ interface VideoState {
   addClip: (clip: VideoClip) => void;
   updateClip: (id: string, updates: Partial<VideoClip>) => void;
   removeClip: (id: string) => void;
+  applyTransitionToAll: (transition: { in?: any, out?: any }) => void;
   
   setSelectedClip: (id: string | null) => void;
   setCurrentTime: (time: number | ((prev: number) => number)) => void;
@@ -83,6 +84,17 @@ export const useVideoStore = create<VideoState>((set) => ({
       ...state.project,
       clips: state.project.clips.filter(c => c.id !== id),
       selectedClipId: state.selectedClipId === id ? null : state.selectedClipId
+    }
+  })),
+
+  applyTransitionToAll: (transition) => set((state) => ({
+    project: {
+      ...state.project,
+      clips: state.project.clips.map(c => ({
+        ...c,
+        ...(transition.in !== undefined ? { transitionIn: transition.in } : {}),
+        ...(transition.out !== undefined ? { transitionOut: transition.out } : {})
+      }))
     }
   })),
   

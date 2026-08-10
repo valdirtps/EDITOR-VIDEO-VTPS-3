@@ -15,10 +15,11 @@ import {
   Image as ImageIcon,
   Play,
   Pause,
-  Timer
+  Timer,
+  ArrowLeftRight
 } from 'lucide-react';
 import { useVideoStore } from '@/store/useVideoStore';
-import { Track, VideoClip } from '@/types/video';
+import { Track, VideoClip, TransitionType } from '@/types/video';
 import { motion } from 'motion/react';
 
 export function Timeline() {
@@ -388,9 +389,45 @@ function TimelineClip({ clip, pixelsPerSecond, isSelected, onClick }: { clip: Vi
         width: clip.duration * pixelsPerSecond 
       }}
     >
-      <div className="flex-1 flex items-center px-2 gap-2 overflow-hidden">
+      <div className="flex-1 flex items-center px-2 gap-2 overflow-hidden relative">
         {clip.type === 'video' ? <Scissors size={10} className="shrink-0" /> : <ImageIcon size={10} className="shrink-0" />}
         <span className="text-[10px] font-medium truncate text-zinc-300">{asset?.name || 'Clip'}</span>
+        
+      {/* Transition Out indicator */}
+      {clip.transitionOut && clip.transitionOut.type !== 'none' ? (
+        <div className="absolute right-0 top-0 bottom-0 w-6 bg-gradient-to-l from-blue-600/40 to-transparent flex items-center justify-end pr-1">
+          <ArrowLeftRight size={10} className="text-blue-300" />
+        </div>
+      ) : isSelected && (
+        <button 
+          onClick={(e) => {
+            e.stopPropagation();
+            updateClip(clip.id, { transitionOut: { type: 'crossfade', duration: 1 } });
+          }}
+          className="absolute right-0 top-0 bottom-0 w-4 hover:bg-white/20 flex items-center justify-center opacity-0 hover:opacity-100 transition-opacity"
+          title="Adicionar Transição de Saída"
+        >
+          <ArrowLeftRight size={8} />
+        </button>
+      )}
+
+      {/* Transition In indicator */}
+      {clip.transitionIn && clip.transitionIn.type !== 'none' ? (
+        <div className="absolute left-0 top-0 bottom-0 w-6 bg-gradient-to-r from-blue-600/40 to-transparent flex items-center justify-start pl-1">
+          <ArrowLeftRight size={10} className="text-blue-300" />
+        </div>
+      ) : isSelected && (
+        <button 
+          onClick={(e) => {
+            e.stopPropagation();
+            updateClip(clip.id, { transitionIn: { type: 'crossfade', duration: 1 } });
+          }}
+          className="absolute left-0 top-0 bottom-0 w-4 hover:bg-white/20 flex items-center justify-center opacity-0 hover:opacity-100 transition-opacity"
+          title="Adicionar Transição de Entrada"
+        >
+          <ArrowLeftRight size={8} />
+        </button>
+      )}
       </div>
       
       {/* Waveform placeholder for audio */}

@@ -153,7 +153,7 @@ export function PreviewPanel() {
 }
 
 function KonvaClip({ clip, currentTime }: { clip: any; currentTime: number }) {
-  const { assets, isPlaying } = useVideoStore();
+  const { assets, isPlaying, project } = useVideoStore();
   const asset = assets.find(a => a.id === clip.assetId);
   const [mediaElement, setMediaElement] = useState<HTMLImageElement | HTMLVideoElement | null>(null);
   const mediaRef = useRef<HTMLVideoElement | HTMLAudioElement | null>(null);
@@ -206,7 +206,7 @@ function KonvaClip({ clip, currentTime }: { clip: any; currentTime: number }) {
       const mediaTime = (currentTime - clip.startTime) * clip.speed + clip.offset;
 
       if (isWithinRange) {
-        // Calculate fade volume
+        // Calculate fade volume (independent of visual transitions for now)
         let fadeFactor = 1;
         const relativeTime = currentTime - clip.startTime;
         
@@ -223,16 +223,13 @@ function KonvaClip({ clip, currentTime }: { clip: any; currentTime: number }) {
         if (mediaRef.current.playbackRate !== clip.speed) mediaRef.current.playbackRate = clip.speed;
 
         if (isPlaying) {
-          // During playback, only sync if drift is > 0.2s to prevent audio stutter
           if (Math.abs(mediaRef.current.currentTime - mediaTime) > 0.2) {
             mediaRef.current.currentTime = mediaTime;
           }
-          
           if (mediaRef.current.paused) {
             mediaRef.current.play().catch(() => {});
           }
         } else {
-          // Scrubbing/Paused: precise sync
           if (Math.abs(mediaRef.current.currentTime - mediaTime) > 0.03) {
             mediaRef.current.currentTime = mediaTime;
           }
@@ -246,43 +243,202 @@ function KonvaClip({ clip, currentTime }: { clip: any; currentTime: number }) {
         }
       }
       
-      // Force redraw if it's a video
       if (mediaRef.current instanceof HTMLVideoElement && imageRef.current) {
         imageRef.current.getLayer()?.batchDraw();
       }
     }
   }, [currentTime, isPlaying, clip.startTime, clip.duration, clip.offset, clip.speed, clip.muted, clip.volume]);
 
+  // Transition and Transform calculations
+  const relativeTime = currentTime - clip.startTime;
+  let currentOpacity = clip.opacity;
+  let currentX = clip.x;
+  let currentY = clip.y;
+  let currentScale = clip.scale;
+
+  // Transition In
+  if (clip.transitionIn && relativeTime < clip.transitionIn.duration) {
+    const progress = relativeTime / clip.transitionIn.duration;
+    const type = clip.transitionIn.type;
+
+    if (type === 'crossfade') currentOpacity *= progress;
+    if (type === 'fade-to-black') currentOpacity *= progress;
+    if (type === 'zoom') currentScale *= progress;
+    
+    // Wipe Entrance
+    if (type === 'wipe-left') currentX += (1 - progress) * clip.width;
+    if (type === 'wipe-right') currentX -= (1 - progress) * clip.width;
+    if (type === 'wipe-up') currentY += (1 - progress) * clip.height;
+    if (type === 'wipe-down') currentY -= (1 - progress) * clip.height;
+  }
+
+  // Transition Out
+  const timeToEnd = clip.duration - relativeTime;
+  if (clip.transitionOut && timeToEnd < clip.transitionOut.duration) {
+    const progress = timeToEnd / clip.transitionOut.duration;
+    const type = clip.transitionOut.type;
+
+    if (type === 'crossfade' || type === 'fade-to-black') {
+      currentOpacity *= progress;
+    } else if (type === 'fade-to-white') {
+      currentOpacity *= progress;
+    } else if (type === 'wipe-left') {
+      currentX -= (1 - progress) * clip.width;
+    } else if (type === 'wipe-right') {
+      currentX += (1 - progress) * clip.width;
+    } else if (type === 'wipe-up') {
+      currentY -= (1 - progress) * clip.height;
+    } else if (type === 'wipe-down') {
+      currentY += (1 - progress) * clip.height;
+    } else if (type === 'zoom') {
+      currentScale *= progress;
+    }
+  }
+
+  // Define a clip function for complex transitions like funnel, star, puzzle
+  const getClipFunc = (ctx: any) => {
+    if (clip.transitionIn && relativeTime < clip.transitionIn.duration) {
+      const progress = relativeTime / clip.transitionIn.duration;
+      const type = clip.transitionIn.type;
+      
+      if (type === 'funnel') {
+        const radius = (Math.max(clip.width, clip.height) / 1.5) * progress;
+        ctx.arc(clip.width / 2, clip.height / 2, radius, 0, Math.PI * 2, false);
+        return;
+      }
+      
+      if (type === 'star') {
+        const cx = clip.width / 2;
+        const cy = clip.height / 2;
+        const spikes = 5;
+        const outerRadius = (Math.max(clip.width, clip.height) / 1.5) * progress;
+        const innerRadius = outerRadius / 2.5;
+        
+        let rot = (Math.PI / 2) * 3;
+        let x = cx;
+        let y = cy;
+        const step = Math.PI / spikes;
+
+        ctx.moveTo(cx, cy - outerRadius);
+        for (let i = 0; i < spikes; i++) {
+          x = cx + Math.cos(rot) * outerRadius;
+          y = cy + Math.sin(rot) * outerRadius;
+          ctx.lineTo(x, y);
+          rot += step;
+
+          x = cx + Math.cos(rot) * innerRadius;
+          y = cy + Math.sin(rot) * innerRadius;
+          ctx.lineTo(x, y);
+          rot += step;
+        }
+        ctx.lineTo(cx, cy - outerRadius);
+        ctx.closePath();
+        return;
+      }
+
+      if (type === 'puzzle') {
+        const rows = 10;
+        const cols = 10;
+        const cellW = clip.width / cols;
+        const cellH = clip.height / rows;
+        const total = rows * cols;
+        const limit = total * progress;
+        
+        for (let i = 0; i < limit; i++) {
+          const r = Math.floor(i / cols);
+          const c = i % cols;
+          ctx.rect(c * cellW, r * cellH, cellW, cellH);
+        }
+        return;
+      }
+    }
+
+    if (clip.transitionOut && timeToEnd < clip.transitionOut.duration) {
+      const progress = timeToEnd / clip.transitionOut.duration;
+      const type = clip.transitionOut.type;
+      
+      if (type === 'funnel') {
+        const radius = (Math.max(clip.width, clip.height) / 1.5) * progress;
+        ctx.arc(clip.width / 2, clip.height / 2, radius, 0, Math.PI * 2, false);
+        return;
+      }
+
+      if (type === 'star') {
+        const cx = clip.width / 2;
+        const cy = clip.height / 2;
+        const spikes = 5;
+        const outerRadius = (Math.max(clip.width, clip.height) / 1.5) * progress;
+        const innerRadius = outerRadius / 2.5;
+        
+        let rot = (Math.PI / 2) * 3;
+        let x = cx;
+        let y = cy;
+        const step = Math.PI / spikes;
+
+        ctx.moveTo(cx, cy - outerRadius);
+        for (let i = 0; i < spikes; i++) {
+          x = cx + Math.cos(rot) * outerRadius;
+          y = cy + Math.sin(rot) * outerRadius;
+          ctx.lineTo(x, y);
+          rot += step;
+
+          x = cx + Math.cos(rot) * innerRadius;
+          y = cy + Math.sin(rot) * innerRadius;
+          ctx.lineTo(x, y);
+          rot += step;
+        }
+        ctx.lineTo(cx, cy - outerRadius);
+        ctx.closePath();
+        return;
+      }
+
+      if (type === 'puzzle') {
+        const rows = 10;
+        const cols = 10;
+        const cellW = clip.width / cols;
+        const cellH = clip.height / rows;
+        const total = rows * cols;
+        const limit = total * progress;
+        
+        for (let i = 0; i < limit; i++) {
+          const r = Math.floor(i / cols);
+          const c = i % cols;
+          ctx.rect(c * cellW, r * cellH, cellW, cellH);
+        }
+        return;
+      }
+    }
+
+    // Default: no clipping (draw everything)
+    ctx.rect(0, 0, clip.width, clip.height);
+  };
+
   if (clip.type === 'text') {
     return (
       <KonvaText 
         text={clip.text}
-        x={clip.x}
-        y={clip.y}
+        x={currentX}
+        y={currentY}
         fontSize={clip.fontSize}
         fill={clip.color}
-        opacity={clip.opacity}
+        opacity={currentOpacity}
         rotation={clip.rotation}
         draggable
       />
     );
   }
 
-  // Audio is invisible
-  if (clip.type === 'audio') {
-    return null;
-  }
+  if (clip.type === 'audio') return null;
 
   if (!mediaElement) {
     return (
       <Rect 
-        x={clip.x}
-        y={clip.y}
+        x={currentX}
+        y={currentY}
         width={clip.width || 640}
         height={clip.height || 360}
         fill="#27272a"
-        stroke="#3f3f46"
-        strokeWidth={4}
+        opacity={currentOpacity}
         cornerRadius={8}
       />
     );
@@ -292,14 +448,15 @@ function KonvaClip({ clip, currentTime }: { clip: any; currentTime: number }) {
     <KonvaImage 
       ref={imageRef}
       image={mediaElement}
-      x={clip.x}
-      y={clip.y}
+      x={currentX}
+      y={currentY}
       width={clip.width}
       height={clip.height}
-      scaleX={clip.scale}
-      scaleY={clip.scale}
+      scaleX={currentScale}
+      scaleY={currentScale}
       rotation={clip.rotation}
-      opacity={clip.opacity}
+      opacity={currentOpacity}
+      clipFunc={getClipFunc}
       draggable
     />
   );
