@@ -1,36 +1,61 @@
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { 
   Play, 
   Pause, 
-  Square, 
   ChevronLeft, 
   ChevronRight, 
+  SkipBack,
+  SkipForward,
   Maximize,
-  ZoomIn,
-  ZoomOut
+  Repeat,
+  Grid,
+  Zap,
+  Volume2,
+  SlidersHorizontal
 } from 'lucide-react';
-import { Stage, Layer, Rect, Image as KonvaImage, Text as KonvaText } from 'react-konva';
+import { Stage, Layer, Rect, Image as KonvaImage, Text as KonvaText, Line } from 'react-konva';
 import { useVideoStore } from '@/store/useVideoStore';
+import { AspectRatioPreset, VideoClip } from '@/types/video';
 
 export function PreviewPanel() {
-  const { project, currentTime, isPlaying, setCurrentTime, setIsPlaying } = useVideoStore();
+  const { 
+    project, 
+    currentTime, 
+    isPlaying, 
+    setCurrentTime, 
+    setIsPlaying,
+    isLooping,
+    toggleLooping,
+    showGuides,
+    toggleGuides,
+    playbackSpeed,
+    setPlaybackSpeed,
+    setAspectRatio,
+    performanceMode
+  } = useVideoStore();
+
   const containerRef = useRef<HTMLDivElement>(null);
+  const stageAreaRef = useRef<HTMLDivElement>(null);
   const [dimensions, setDimensions] = useState({ width: 0, height: 0 });
   const [scale, setScale] = useState(1);
+  const [isFullscreen, setIsFullscreen] = useState(false);
 
-  // Update dimensions on resize
+  // Update canvas dimensions strictly based on middle viewport stage area
   useEffect(() => {
     const updateSize = () => {
-      if (containerRef.current) {
-        const { clientWidth, clientHeight } = containerRef.current;
-        const padding = 40;
-        const availableW = clientWidth - padding;
-        const availableH = clientHeight - padding;
+      if (stageAreaRef.current) {
+        const { clientWidth, clientHeight } = stageAreaRef.current;
+        if (clientWidth === 0 || clientHeight === 0) return;
+
+        const padding = 20;
+        const availableW = Math.max(80, clientWidth - padding);
+        const availableH = Math.max(60, clientHeight - padding);
         
         const projectRatio = project.width / project.height;
-        let w, h;
+        let w: number;
+        let h: number;
         
         if (availableW / availableH > projectRatio) {
           h = availableH;
@@ -40,32 +65,51 @@ export function PreviewPanel() {
           h = w / projectRatio;
         }
         
-        setDimensions({ width: w, height: h });
+        setDimensions({ width: Math.round(w), height: Math.round(h) });
         setScale(w / project.width);
       }
     };
     
     updateSize();
+
+    let resizeObserver: ResizeObserver | null = null;
+    if (stageAreaRef.current && typeof ResizeObserver !== 'undefined') {
+      resizeObserver = new ResizeObserver(() => {
+        updateSize();
+      });
+      resizeObserver.observe(stageAreaRef.current);
+    }
+
     window.addEventListener('resize', updateSize);
-    return () => window.removeEventListener('resize', updateSize);
+    return () => {
+      if (resizeObserver) resizeObserver.disconnect();
+      window.removeEventListener('resize', updateSize);
+    };
   }, [project.width, project.height]);
 
-  // Handle Playback
+  // Handle Playback Loop
   useEffect(() => {
     let requestRef: number;
-    let lastTime = Date.now();
+    let lastTime = performance.now();
 
-    const animate = () => {
+    const animate = (now: number) => {
       if (isPlaying) {
-        const now = Date.now();
-        const deltaTime = (now - lastTime) / 1000;
+        const deltaTime = ((now - lastTime) / 1000) * playbackSpeed;
         lastTime = now;
         
         setCurrentTime((prev) => {
           const nextTime = prev + deltaTime;
-          if (nextTime >= project.duration) {
-            setIsPlaying(false);
-            return project.duration;
+          const projectEnd = project.clips.length > 0 
+            ? Math.max(...project.clips.map(c => c.startTime + c.duration), project.duration)
+            : project.duration;
+
+          if (nextTime >= projectEnd) {
+            if (isLooping) {
+              return 0;
+            } else {
+              setIsPlaying(false);
+              return projectEnd;
+            }
           }
           return nextTime;
         });
@@ -75,13 +119,12 @@ export function PreviewPanel() {
     };
 
     if (isPlaying) {
-      lastTime = Date.now();
+      lastTime = performance.now();
       requestRef = requestAnimationFrame(animate);
     }
 
     return () => cancelAnimationFrame(requestRef);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isPlaying, project.duration]);
+  }, [isPlaying, project.duration, project.clips, playbackSpeed, isLooping, setCurrentTime, setIsPlaying]);
 
   const activeClips = project.clips
     .filter(clip => currentTime >= clip.startTime && currentTime <= clip.startTime + clip.duration)
@@ -94,78 +137,307 @@ export function PreviewPanel() {
     return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}.${ms.toString().padStart(2, '0')}`;
   };
 
+  const stepFrame = (frames: number) => {
+    const frameDuration = 1 / project.fps;
+    setCurrentTime((t) => Math.max(0, Math.min(project.duration, t + frames * frameDuration)));
+  };
+
+  const jumpToStart = () => {
+    setCurrentTime(0);
+  };
+
+  const jumpToEnd = () => {
+    const actualEnd = project.clips.length > 0 
+      ? Math.max(...project.clips.map(c => c.startTime + c.duration))
+      : project.duration;
+    setCurrentTime(actualEnd);
+  };
+
+  const toggleFullscreen = () => {
+    if (!containerRef.current) return;
+    if (!document.fullscreenElement) {
+      containerRef.current.requestFullscreen().catch(() => {});
+      setIsFullscreen(true);
+    } else {
+      document.exitFullscreen().catch(() => {});
+      setIsFullscreen(false);
+    }
+  };
+
   return (
-    <div className="flex flex-col h-full w-full" ref={containerRef}>
-      <div className="flex-1 flex items-center justify-center p-8">
+    <div className="flex flex-col h-full w-full bg-zinc-950 relative overflow-hidden" ref={containerRef}>
+      {/* Top canvas info bar */}
+      <div className="h-9 px-4 flex items-center justify-between border-b border-zinc-900 bg-zinc-950/80 text-xs text-zinc-300">
+        <div className="flex items-center gap-3">
+          <span className="font-bold text-sm text-white">Monitor Principal</span>
+          <span className="text-zinc-700">|</span>
+          <span className="font-mono font-semibold tabular-nums text-zinc-300">{project.width}x{project.height}</span>
+          <span className="text-zinc-700">·</span>
+          <span className="font-mono font-semibold text-zinc-300">{project.fps} FPS</span>
+          <span className="text-zinc-700">·</span>
+          <div className="flex items-center gap-1.5 text-xs font-semibold text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded border border-emerald-500/20">
+            <Zap size={12} />
+            <span>GPU Acelerado</span>
+          </div>
+        </div>
+
+        {/* Aspect Ratio Switcher */}
+        <div className="flex items-center gap-1.5">
+          <span className="text-zinc-400 text-xs uppercase font-bold mr-1">Formato:</span>
+          {(['16:9', '9:16', '1:1', '21:9'] as AspectRatioPreset[]).map((preset) => (
+            <button
+              key={preset}
+              onClick={() => setAspectRatio(preset)}
+              className={`px-2.5 py-1 rounded-md text-xs font-semibold transition-colors ${
+                (project.aspectRatioPreset || '16:9') === preset
+                  ? 'bg-blue-600 text-white font-bold shadow-sm'
+                  : 'bg-zinc-900 hover:bg-zinc-800 text-zinc-300 hover:text-white border border-zinc-800'
+              }`}
+            >
+              {preset}
+            </button>
+          ))}
+        </div>
+      </div>
+
+
+      {/* Main Viewport Stage */}
+      <div ref={stageAreaRef} className="flex-1 min-h-0 w-full flex items-center justify-center p-3 relative overflow-hidden bg-black">
         <div 
-          className="bg-black shadow-2xl overflow-hidden relative border border-zinc-800"
+          className="bg-black shadow-2xl relative border border-zinc-800 rounded-md overflow-hidden shrink-0"
           style={{ width: dimensions.width, height: dimensions.height }}
         >
-          <Stage width={dimensions.width} height={dimensions.height} scaleX={scale} scaleY={scale}>
+          <Stage 
+            width={dimensions.width} 
+            height={dimensions.height} 
+            scaleX={scale} 
+            scaleY={scale}
+          >
             <Layer>
-              <Rect width={project.width} height={project.height} fill="#000" />
+              <Rect width={project.width} height={project.height} fill="#09090b" listening={false} />
+              
               {activeClips.map((clip) => (
-                <KonvaClip key={clip.id} clip={clip} currentTime={currentTime} />
+                <KonvaClip 
+                  key={clip.id} 
+                  clip={clip} 
+                  currentTime={currentTime} 
+                  isPlaying={isPlaying}
+                  playbackSpeed={playbackSpeed}
+                />
               ))}
+
+              {/* Safe Margins and Rule of Thirds Guide Overlay */}
+              {showGuides && (
+                <>
+                  {/* Rule of Thirds Grid */}
+                  <Line 
+                    points={[project.width / 3, 0, project.width / 3, project.height]} 
+                    stroke="rgba(56, 189, 248, 0.45)" 
+                    strokeWidth={1} 
+                    dash={[6, 6]} 
+                  />
+                  <Line 
+                    points={[(project.width / 3) * 2, 0, (project.width / 3) * 2, project.height]} 
+                    stroke="rgba(56, 189, 248, 0.45)" 
+                    strokeWidth={1} 
+                    dash={[6, 6]} 
+                  />
+                  <Line 
+                    points={[0, project.height / 3, project.width, project.height / 3]} 
+                    stroke="rgba(56, 189, 248, 0.45)" 
+                    strokeWidth={1} 
+                    dash={[6, 6]} 
+                  />
+                  <Line 
+                    points={[0, (project.height / 3) * 2, project.width, (project.height / 3) * 2]} 
+                    stroke="rgba(56, 189, 248, 0.45)" 
+                    strokeWidth={1} 
+                    dash={[6, 6]} 
+                  />
+
+                  {/* Center Crosshair */}
+                  <Line 
+                    points={[project.width / 2 - 20, project.height / 2, project.width / 2 + 20, project.height / 2]} 
+                    stroke="rgba(244, 63, 94, 0.7)" 
+                    strokeWidth={1.5} 
+                  />
+                  <Line 
+                    points={[project.width / 2, project.height / 2 - 20, project.width / 2, project.height / 2 + 20]} 
+                    stroke="rgba(244, 63, 94, 0.7)" 
+                    strokeWidth={1.5} 
+                  />
+
+                  {/* Safe Margin Boundary (90%) */}
+                  <Rect 
+                    x={project.width * 0.05} 
+                    y={project.height * 0.05} 
+                    width={project.width * 0.9} 
+                    height={project.height * 0.9} 
+                    stroke="rgba(255, 255, 255, 0.25)" 
+                    strokeWidth={1} 
+                    dash={[4, 4]} 
+                    listening={false}
+                  />
+                </>
+              )}
+
+              {/* Discreet Timecode Watermark */}
               <KonvaText 
                 text={formatTime(currentTime)} 
-                x={project.width - 250} 
-                y={project.height - 80} 
-                fontSize={60} 
-                fill="rgba(255,255,255,0.3)" 
-                fontFamily="monospace"
+                x={project.width - 240} 
+                y={project.height - 70} 
+                fontSize={48} 
+                fill="rgba(255, 255, 255, 0.2)" 
+                fontFamily="JetBrains Mono, monospace"
+                listening={false}
               />
             </Layer>
           </Stage>
         </div>
       </div>
       
-      <div className="h-16 bg-zinc-900/50 border-t border-zinc-800 flex items-center justify-between px-6">
-        <div className="text-zinc-400 font-mono text-sm w-32">
-          {formatTime(currentTime)}
+      {/* Refined Modern Transport Bar */}
+      <div className="h-12 px-4 shrink-0 bg-zinc-950 border-t border-zinc-800/90 flex items-center justify-between z-10">
+        {/* Left: Timecode */}
+        <div className="flex items-center gap-2">
+          <div className="text-white font-mono text-xs font-bold tabular-nums px-2.5 py-1 bg-zinc-900 rounded-md border border-zinc-800/90 shadow-inner">
+            {formatTime(currentTime)}
+          </div>
+          <span className="text-[11px] text-zinc-400 font-mono font-medium">
+            / {formatTime(project.duration)}
+          </span>
         </div>
         
-        <div className="flex items-center gap-4">
-          <button className="p-2 hover:bg-zinc-800 rounded-full text-zinc-400 transition-colors">
-            <ChevronLeft size={20} />
+        {/* Center: Playback Controls */}
+        <div className="flex items-center gap-1.5 sm:gap-2">
+          <button 
+            onClick={jumpToStart}
+            className="p-1.5 hover:bg-zinc-800 rounded-full text-zinc-400 hover:text-white transition-colors"
+            title="Ir para o Início (Home)"
+          >
+            <SkipBack size={16} />
+          </button>
+
+          <button 
+            onClick={() => stepFrame(-1)}
+            className="p-1.5 hover:bg-zinc-800 rounded-full text-zinc-400 hover:text-white transition-colors"
+            title="Retroceder 1 Frame (←)"
+          >
+            <ChevronLeft size={18} />
           </button>
           
           <button 
             onClick={() => setIsPlaying(!isPlaying)}
-            className="w-10 h-10 flex items-center justify-center bg-white text-black rounded-full hover:bg-zinc-200 transition-colors"
+            className={`w-9 h-9 flex items-center justify-center rounded-full transition-all shadow-md active:scale-95 cursor-pointer ${
+              isPlaying 
+                ? 'bg-amber-500 hover:bg-amber-400 text-black' 
+                : 'bg-white hover:bg-zinc-200 text-black'
+            }`}
+            title="Reproduzir / Pausar (Espaço)"
           >
-            {isPlaying ? <Pause size={24} fill="currentColor" /> : <Play size={24} fill="currentColor" className="ml-1" />}
+            {isPlaying ? <Pause size={17} fill="currentColor" /> : <Play size={17} fill="currentColor" className="ml-0.5" />}
           </button>
           
-          <button className="p-2 hover:bg-zinc-800 rounded-full text-zinc-400 transition-colors">
-            <ChevronRight size={20} />
+          <button 
+            onClick={() => stepFrame(1)}
+            className="p-1.5 hover:bg-zinc-800 rounded-full text-zinc-400 hover:text-white transition-colors"
+            title="Avançar 1 Frame (→)"
+          >
+            <ChevronRight size={18} />
+          </button>
+
+          <button 
+            onClick={jumpToEnd}
+            className="p-1.5 hover:bg-zinc-800 rounded-full text-zinc-400 hover:text-white transition-colors"
+            title="Ir para o Fim (End)"
+          >
+            <SkipForward size={16} />
           </button>
         </div>
         
-        <div className="flex items-center gap-4 w-32 justify-end">
-          <button className="p-1.5 hover:bg-zinc-800 rounded text-zinc-400">
-            <Maximize size={18} />
+        {/* Right: Studio Utilities */}
+        <div className="flex items-center gap-1.5 sm:gap-2">
+          {/* Playback Speed */}
+          <button 
+            onClick={() => {
+              const speeds = [1, 1.25, 1.5, 2];
+              const nextIdx = (speeds.indexOf(playbackSpeed) + 1) % speeds.length;
+              setPlaybackSpeed(speeds[nextIdx]);
+            }}
+            className="px-2 py-0.5 hover:bg-zinc-800 rounded text-xs font-mono font-bold text-zinc-200 hover:text-white transition-colors border border-zinc-800 shadow-sm"
+            title="Velocidade de Reprodução"
+          >
+            {playbackSpeed}x
+          </button>
+
+          {/* Loop Toggle */}
+          <button 
+            onClick={toggleLooping}
+            className={`p-1.5 rounded-md transition-colors ${
+              isLooping 
+                ? 'bg-blue-600/30 text-blue-400 border border-blue-500/40' 
+                : 'hover:bg-zinc-800 text-zinc-400 hover:text-zinc-200'
+            }`}
+            title="Reprodução Contínua (Loop)"
+          >
+            <Repeat size={16} />
+          </button>
+
+          {/* Alignment Guides Toggle */}
+          <button 
+            onClick={toggleGuides}
+            className={`p-1.5 rounded-md transition-colors ${
+              showGuides 
+                ? 'bg-sky-600/30 text-sky-400 border border-sky-500/40' 
+                : 'hover:bg-zinc-800 text-zinc-400 hover:text-zinc-200'
+            }`}
+            title="Guias de Enquadramento (Regra dos Terços)"
+          >
+            <Grid size={16} />
+          </button>
+
+          {/* Fullscreen */}
+          <button 
+            onClick={toggleFullscreen}
+            className="p-1.5 hover:bg-zinc-800 rounded-md text-zinc-400 hover:text-zinc-200 transition-colors"
+            title="Tela Cheia (F)"
+          >
+            <Maximize size={16} />
           </button>
         </div>
       </div>
+
     </div>
   );
 }
 
-function KonvaClip({ clip, currentTime }: { clip: any; currentTime: number }) {
-  const { assets, isPlaying, project } = useVideoStore();
+interface KonvaClipProps {
+  clip: VideoClip;
+  currentTime: number;
+  isPlaying: boolean;
+  playbackSpeed: number;
+}
+
+function KonvaClip({ clip, currentTime, isPlaying, playbackSpeed }: KonvaClipProps) {
+  const { assets } = useVideoStore();
   const asset = assets.find(a => a.id === clip.assetId);
   const [mediaElement, setMediaElement] = useState<HTMLImageElement | HTMLVideoElement | null>(null);
   const mediaRef = useRef<HTMLVideoElement | HTMLAudioElement | null>(null);
   const imageRef = useRef<any>(null);
 
+  // Initialize and load media
   useEffect(() => {
     if (!asset) return;
     
+    let isCancelled = false;
+
     if (asset.type === 'image') {
       const img = new window.Image();
+      img.crossOrigin = 'anonymous';
       img.src = asset.url;
-      img.onload = () => setMediaElement(img);
+      img.onload = () => {
+        if (!isCancelled) setMediaElement(img);
+      };
     } else if (asset.type === 'video' || asset.type === 'audio') {
       const el = document.createElement(asset.type);
       el.crossOrigin = 'anonymous';
@@ -177,6 +449,7 @@ function KonvaClip({ clip, currentTime }: { clip: any; currentTime: number }) {
       }
       
       const handleLoaded = () => {
+        if (isCancelled) return;
         if (asset.type === 'video') {
           setMediaElement(el as HTMLVideoElement);
         }
@@ -184,70 +457,87 @@ function KonvaClip({ clip, currentTime }: { clip: any; currentTime: number }) {
         
         // Initial sync
         const mediaTime = (currentTime - clip.startTime) * clip.speed + clip.offset;
-        el.currentTime = mediaTime;
+        el.currentTime = Math.max(0, mediaTime);
       };
 
       el.addEventListener('canplay', handleLoaded, { once: true });
       el.load();
 
       return () => {
+        isCancelled = true;
         el.removeEventListener('canplay', handleLoaded);
         el.pause();
         el.src = '';
         el.load();
       };
     }
-  }, [asset?.id, clip.muted, clip.volume]);
 
-  // Sync media time and force redraw
+    return () => {
+      isCancelled = true;
+    };
+  }, [asset, clip.muted, clip.volume, clip.offset, clip.speed, clip.startTime, currentTime]);
+
+  // Sync media time and force redraw during playback
   useEffect(() => {
-    if (mediaRef.current) {
-      const isWithinRange = currentTime >= clip.startTime && currentTime <= clip.startTime + clip.duration;
-      const mediaTime = (currentTime - clip.startTime) * clip.speed + clip.offset;
+    if (!mediaRef.current) return;
 
-      if (isWithinRange) {
-        // Calculate fade volume (independent of visual transitions for now)
-        let fadeFactor = 1;
-        const relativeTime = currentTime - clip.startTime;
-        
-        if (clip.fadeInDuration && relativeTime < clip.fadeInDuration) {
-          fadeFactor = relativeTime / clip.fadeInDuration;
-        } else if (clip.fadeOutDuration && (clip.duration - relativeTime) < clip.fadeOutDuration) {
-          fadeFactor = Math.max(0, (clip.duration - relativeTime) / clip.fadeOutDuration);
+    const isWithinRange = currentTime >= clip.startTime && currentTime <= clip.startTime + clip.duration;
+    const mediaTime = (currentTime - clip.startTime) * clip.speed + clip.offset;
+
+    if (isWithinRange) {
+      let fadeFactor = 1;
+      const relativeTime = currentTime - clip.startTime;
+      
+      if (clip.fadeInDuration && clip.fadeInDuration > 0 && relativeTime < clip.fadeInDuration) {
+        fadeFactor = relativeTime / clip.fadeInDuration;
+      } else if (clip.fadeOutDuration && clip.fadeOutDuration > 0 && (clip.duration - relativeTime) < clip.fadeOutDuration) {
+        fadeFactor = Math.max(0, (clip.duration - relativeTime) / clip.fadeOutDuration);
+      }
+
+      if (mediaRef.current.muted !== clip.muted) mediaRef.current.muted = clip.muted;
+      const clampedVolume = Math.max(0, Math.min(1, clip.volume * fadeFactor));
+      if (mediaRef.current.volume !== clampedVolume) mediaRef.current.volume = clampedVolume;
+      
+      const effectiveRate = clip.speed * playbackSpeed;
+      if (mediaRef.current.playbackRate !== effectiveRate) mediaRef.current.playbackRate = effectiveRate;
+
+      if (isPlaying) {
+        if (Math.abs(mediaRef.current.currentTime - mediaTime) > 0.25) {
+          mediaRef.current.currentTime = Math.max(0, mediaTime);
         }
-
-        // Only update properties if they changed
-        if (mediaRef.current.muted !== clip.muted) mediaRef.current.muted = clip.muted;
-        const clampedVolume = Math.max(0, Math.min(1, clip.volume * fadeFactor));
-        if (mediaRef.current.volume !== clampedVolume) mediaRef.current.volume = clampedVolume;
-        if (mediaRef.current.playbackRate !== clip.speed) mediaRef.current.playbackRate = clip.speed;
-
-        if (isPlaying) {
-          if (Math.abs(mediaRef.current.currentTime - mediaTime) > 0.2) {
-            mediaRef.current.currentTime = mediaTime;
-          }
-          if (mediaRef.current.paused) {
-            mediaRef.current.play().catch(() => {});
-          }
-        } else {
-          if (Math.abs(mediaRef.current.currentTime - mediaTime) > 0.03) {
-            mediaRef.current.currentTime = mediaTime;
-          }
-          if (!mediaRef.current.paused) {
-            mediaRef.current.pause();
-          }
+        if (mediaRef.current.paused) {
+          mediaRef.current.play().catch(() => {});
         }
       } else {
+        if (Math.abs(mediaRef.current.currentTime - mediaTime) > 0.04) {
+          mediaRef.current.currentTime = Math.max(0, mediaTime);
+        }
         if (!mediaRef.current.paused) {
           mediaRef.current.pause();
         }
       }
-      
-      if (mediaRef.current instanceof HTMLVideoElement && imageRef.current) {
-        imageRef.current.getLayer()?.batchDraw();
+    } else {
+      if (!mediaRef.current.paused) {
+        mediaRef.current.pause();
       }
     }
-  }, [currentTime, isPlaying, clip.startTime, clip.duration, clip.offset, clip.speed, clip.muted, clip.volume]);
+    
+    if (mediaRef.current instanceof HTMLVideoElement && imageRef.current) {
+      imageRef.current.getLayer()?.batchDraw();
+    }
+  }, [
+    currentTime, 
+    isPlaying, 
+    clip.startTime, 
+    clip.duration, 
+    clip.offset, 
+    clip.speed, 
+    clip.muted, 
+    clip.volume,
+    clip.fadeInDuration,
+    clip.fadeOutDuration,
+    playbackSpeed
+  ]);
 
   // Transition and Transform calculations
   const relativeTime = currentTime - clip.startTime;
@@ -258,14 +548,12 @@ function KonvaClip({ clip, currentTime }: { clip: any; currentTime: number }) {
 
   // Transition In
   if (clip.transitionIn && relativeTime < clip.transitionIn.duration) {
-    const progress = relativeTime / clip.transitionIn.duration;
+    const progress = Math.max(0, Math.min(1, relativeTime / clip.transitionIn.duration));
     const type = clip.transitionIn.type;
 
-    if (type === 'crossfade') currentOpacity *= progress;
-    if (type === 'fade-to-black') currentOpacity *= progress;
+    if (type === 'crossfade' || type === 'fade-to-black') currentOpacity *= progress;
     if (type === 'zoom') currentScale *= progress;
     
-    // Wipe Entrance
     if (type === 'wipe-left') currentX += (1 - progress) * clip.width;
     if (type === 'wipe-right') currentX -= (1 - progress) * clip.width;
     if (type === 'wipe-up') currentY += (1 - progress) * clip.height;
@@ -275,12 +563,10 @@ function KonvaClip({ clip, currentTime }: { clip: any; currentTime: number }) {
   // Transition Out
   const timeToEnd = clip.duration - relativeTime;
   if (clip.transitionOut && timeToEnd < clip.transitionOut.duration) {
-    const progress = timeToEnd / clip.transitionOut.duration;
+    const progress = Math.max(0, Math.min(1, timeToEnd / clip.transitionOut.duration));
     const type = clip.transitionOut.type;
 
-    if (type === 'crossfade' || type === 'fade-to-black') {
-      currentOpacity *= progress;
-    } else if (type === 'fade-to-white') {
+    if (type === 'crossfade' || type === 'fade-to-black' || type === 'fade-to-white') {
       currentOpacity *= progress;
     } else if (type === 'wipe-left') {
       currentX -= (1 - progress) * clip.width;
@@ -295,15 +581,29 @@ function KonvaClip({ clip, currentTime }: { clip: any; currentTime: number }) {
     }
   }
 
-  // Define a clip function for complex transitions like funnel, star, puzzle
-  const getClipFunc = (ctx: any) => {
+  const getClipFunc = useCallback((ctx: any) => {
     if (clip.transitionIn && relativeTime < clip.transitionIn.duration) {
       const progress = relativeTime / clip.transitionIn.duration;
       const type = clip.transitionIn.type;
       
       if (type === 'funnel') {
         const radius = (Math.max(clip.width, clip.height) / 1.5) * progress;
-        ctx.arc(clip.width / 2, clip.height / 2, radius, 0, Math.PI * 2, false);
+        ctx.arc(clip.width / 2, clip.height / 2, Math.max(0, radius), 0, Math.PI * 2, false);
+        return;
+      }
+      
+      if (type === 'puzzle') {
+        const cols = 5;
+        const rows = 3;
+        const blockW = clip.width / cols;
+        const blockH = clip.height / rows;
+        const total = cols * rows;
+        const count = Math.ceil(progress * total);
+        for (let i = 0; i < count; i++) {
+          const r = Math.floor(i / cols);
+          const c = i % cols;
+          ctx.rect(c * blockW, r * blockH, blockW, blockH);
+        }
         return;
       }
       
@@ -333,22 +633,6 @@ function KonvaClip({ clip, currentTime }: { clip: any; currentTime: number }) {
         }
         ctx.lineTo(cx, cy - outerRadius);
         ctx.closePath();
-        return;
-      }
-
-      if (type === 'puzzle') {
-        const rows = 10;
-        const cols = 10;
-        const cellW = clip.width / cols;
-        const cellH = clip.height / rows;
-        const total = rows * cols;
-        const limit = total * progress;
-        
-        for (let i = 0; i < limit; i++) {
-          const r = Math.floor(i / cols);
-          const c = i % cols;
-          ctx.rect(c * cellW, r * cellH, cellW, cellH);
-        }
         return;
       }
     }
@@ -359,7 +643,22 @@ function KonvaClip({ clip, currentTime }: { clip: any; currentTime: number }) {
       
       if (type === 'funnel') {
         const radius = (Math.max(clip.width, clip.height) / 1.5) * progress;
-        ctx.arc(clip.width / 2, clip.height / 2, radius, 0, Math.PI * 2, false);
+        ctx.arc(clip.width / 2, clip.height / 2, Math.max(0, radius), 0, Math.PI * 2, false);
+        return;
+      }
+
+      if (type === 'puzzle') {
+        const cols = 5;
+        const rows = 3;
+        const blockW = clip.width / cols;
+        const blockH = clip.height / rows;
+        const total = cols * rows;
+        const count = Math.ceil(progress * total);
+        for (let i = 0; i < count; i++) {
+          const r = Math.floor(i / cols);
+          const c = i % cols;
+          ctx.rect(c * blockW, r * blockH, blockW, blockH);
+        }
         return;
       }
 
@@ -391,38 +690,23 @@ function KonvaClip({ clip, currentTime }: { clip: any; currentTime: number }) {
         ctx.closePath();
         return;
       }
-
-      if (type === 'puzzle') {
-        const rows = 10;
-        const cols = 10;
-        const cellW = clip.width / cols;
-        const cellH = clip.height / rows;
-        const total = rows * cols;
-        const limit = total * progress;
-        
-        for (let i = 0; i < limit; i++) {
-          const r = Math.floor(i / cols);
-          const c = i % cols;
-          ctx.rect(c * cellW, r * cellH, cellW, cellH);
-        }
-        return;
-      }
     }
 
-    // Default: no clipping (draw everything)
     ctx.rect(0, 0, clip.width, clip.height);
-  };
+  }, [clip.transitionIn, clip.transitionOut, clip.width, clip.height, relativeTime, timeToEnd]);
 
   if (clip.type === 'text') {
     return (
       <KonvaText 
-        text={clip.text}
+        text={clip.text || 'Texto'}
         x={currentX}
         y={currentY}
-        fontSize={clip.fontSize}
-        fill={clip.color}
+        fontSize={clip.fontSize || 48}
+        fontFamily={clip.fontFamily || 'Plus Jakarta Sans'}
+        fill={clip.color || '#ffffff'}
         opacity={currentOpacity}
-        rotation={clip.rotation}
+        rotation={clip.rotation || 0}
+        align={clip.textAlign || 'center'}
         draggable
       />
     );
@@ -437,7 +721,7 @@ function KonvaClip({ clip, currentTime }: { clip: any; currentTime: number }) {
         y={currentY}
         width={clip.width || 640}
         height={clip.height || 360}
-        fill="#27272a"
+        fill="#18181b"
         opacity={currentOpacity}
         cornerRadius={8}
       />

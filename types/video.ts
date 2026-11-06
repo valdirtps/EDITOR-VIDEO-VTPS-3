@@ -61,12 +61,18 @@ export interface VideoClip {
   brightness: number;
   contrast: number;
   saturation: number;
+  sepia?: number;
+  grayscale?: number;
+  blur?: number;
+  hueRotate?: number;
   
   // Text specific
   text?: string;
   fontSize?: number;
   fontFamily?: string;
   color?: string;
+  backgroundColor?: string;
+  textAlign?: 'left' | 'center' | 'right';
   
   effects: ClipEffect[];
 }
@@ -78,7 +84,11 @@ export interface Track {
   order: number;
   locked: boolean;
   visible: boolean;
+  muted?: boolean;
+  volume?: number;
 }
+
+export type AspectRatioPreset = '16:9' | '9:16' | '1:1' | '4:5' | '21:9';
 
 export interface Project {
   id: string;
@@ -87,7 +97,9 @@ export interface Project {
   height: number;
   fps: number;
   duration: number;
+  aspectRatioPreset?: AspectRatioPreset;
   tracks: Track[];
   clips: VideoClip[];
   lastModified: number;
 }
+

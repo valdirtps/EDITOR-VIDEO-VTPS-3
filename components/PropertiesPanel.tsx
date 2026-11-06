@@ -1,27 +1,189 @@
 'use client';
 
-import React from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { 
   Type, 
   Volume2, 
   Move, 
   RotateCw, 
-  Maximize, 
-  Layers,
-  Palette,
-  Timer,
-  ArrowLeftRight,
-  Play
+  Layers, 
+  Palette, 
+  Timer, 
+  ArrowLeftRight, 
+  Play, 
+  Settings, 
+  Cpu, 
+  Sparkles, 
+  Zap, 
+  AlignLeft, 
+  AlignCenter, 
+  AlignRight, 
+  Maximize2, 
+  Trash2 
 } from 'lucide-react';
-import { useVideoStore } from '@/store/useVideoStore';
-import { TransitionType } from '@/types/video';
-import { Settings } from 'lucide-react';
+import { useVideoStore, PerformanceMode } from '@/store/useVideoStore';
+import { TransitionType, AspectRatioPreset } from '@/types/video';
+
+function TransitionPreviewMini({ type }: { type: TransitionType }) {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+
+  useEffect(() => {
+    if (!canvasRef.current || type === 'none') return;
+    const canvas = canvasRef.current;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    let animFrame: number;
+    const startTime = performance.now();
+    const duration = 2200;
+
+    const render = (now: number) => {
+      const elapsed = (now - startTime) % duration;
+      const progress = Math.min(1, Math.max(0, elapsed / 1700));
+
+      const w = canvas.width;
+      const h = canvas.height;
+
+      // Draw Scene A (Indigo)
+      ctx.save();
+      const gradA = ctx.createLinearGradient(0, 0, w, h);
+      gradA.addColorStop(0, '#1e1b4b');
+      gradA.addColorStop(1, '#312e81');
+      ctx.fillStyle = gradA;
+      ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = '#c7d2fe';
+      ctx.font = 'bold 13px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('CLIPE 1', w / 2, h / 2);
+      ctx.restore();
+
+      // Clip and draw Scene B (Emerald)
+      ctx.save();
+      if (type === 'crossfade') {
+        ctx.globalAlpha = progress;
+      } else if (type === 'fade-to-black') {
+        ctx.globalAlpha = progress < 0.5 ? 0 : (progress - 0.5) * 2;
+      } else if (type === 'fade-to-white') {
+        ctx.globalAlpha = progress < 0.5 ? 0 : (progress - 0.5) * 2;
+      } else if (type === 'wipe-left') {
+        ctx.beginPath();
+        ctx.rect(0, 0, w * progress, h);
+        ctx.clip();
+      } else if (type === 'wipe-right') {
+        ctx.beginPath();
+        ctx.rect(w * (1 - progress), 0, w * progress, h);
+        ctx.clip();
+      } else if (type === 'wipe-up') {
+        ctx.beginPath();
+        ctx.rect(0, 0, w, h * progress);
+        ctx.clip();
+      } else if (type === 'wipe-down') {
+        ctx.beginPath();
+        ctx.rect(0, h * (1 - progress), w, h * progress);
+        ctx.clip();
+      } else if (type === 'zoom') {
+        ctx.beginPath();
+        const rw = w * progress;
+        const rh = h * progress;
+        ctx.rect((w - rw) / 2, (h - rh) / 2, rw, rh);
+        ctx.clip();
+      } else if (type === 'funnel') {
+        ctx.beginPath();
+        const maxR = Math.hypot(w, h) / 1.7;
+        ctx.arc(w / 2, h / 2, maxR * progress, 0, Math.PI * 2);
+        ctx.clip();
+      } else if (type === 'star') {
+        ctx.beginPath();
+        const cx = w / 2;
+        const cy = h / 2;
+        const spikes = 5;
+        const outerRadius = (Math.hypot(w, h) / 1.7) * progress;
+        const innerRadius = outerRadius / 2.5;
+        let rot = (Math.PI / 2) * 3;
+        const step = Math.PI / spikes;
+        ctx.moveTo(cx, cy - outerRadius);
+        for (let i = 0; i < spikes; i++) {
+          let x = cx + Math.cos(rot) * outerRadius;
+          let y = cy + Math.sin(rot) * outerRadius;
+          ctx.lineTo(x, y);
+          rot += step;
+          x = cx + Math.cos(rot) * innerRadius;
+          y = cy + Math.sin(rot) * innerRadius;
+          ctx.lineTo(x, y);
+          rot += step;
+        }
+        ctx.lineTo(cx, cy - outerRadius);
+        ctx.closePath();
+        ctx.clip();
+      } else if (type === 'puzzle') {
+        ctx.beginPath();
+        const cols = 5;
+        const rows = 3;
+        const blockW = w / cols;
+        const blockH = h / rows;
+        const total = cols * rows;
+        const count = Math.ceil(progress * total);
+        for (let i = 0; i < count; i++) {
+          const r = Math.floor(i / cols);
+          const c = i % cols;
+          ctx.rect(c * blockW, r * blockH, blockW, blockH);
+        }
+        ctx.clip();
+      }
+
+      const gradB = ctx.createLinearGradient(0, 0, w, h);
+      gradB.addColorStop(0, '#065f46');
+      gradB.addColorStop(1, '#047857');
+      ctx.fillStyle = gradB;
+      ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = '#a7f3d0';
+      ctx.font = 'bold 13px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('CLIPE 2', w / 2, h / 2);
+
+      ctx.restore();
+
+      animFrame = requestAnimationFrame(render);
+    };
+
+    animFrame = requestAnimationFrame(render);
+    return () => cancelAnimationFrame(animFrame);
+  }, [type]);
+
+  if (type === 'none') return null;
+
+  return (
+    <div className="mt-2.5 p-2 bg-zinc-950/80 rounded-lg border border-zinc-800 flex flex-col items-center gap-1.5">
+      <div className="text-[11px] font-mono text-zinc-300 font-bold uppercase tracking-wider flex items-center justify-between w-full">
+        <span>Prévia da Transição</span>
+        <span className="text-blue-400 font-bold text-[10px] bg-blue-950/80 px-1.5 py-0.5 rounded border border-blue-800/60">Ao Vivo</span>
+      </div>
+      <div className="relative w-full aspect-video rounded overflow-hidden border border-zinc-700/80 bg-black shadow-inner">
+        <canvas ref={canvasRef} width={280} height={158} className="w-full h-full block" />
+      </div>
+    </div>
+  );
+}
 
 export function PropertiesPanel() {
-  const { project, selectedClipId, updateClip, setCurrentTime, applyTransitionToAll, setIsPlaying } = useVideoStore();
+  const { 
+    project, 
+    selectedClipId, 
+    updateClip, 
+    removeClip,
+    setCurrentTime, 
+    applyTransitionToAll, 
+    setIsPlaying,
+    performanceMode,
+    setPerformanceMode,
+    setAspectRatio
+  } = useVideoStore();
+
   const selectedClip = project.clips.find(c => c.id === selectedClipId);
-  
-  const [globalTransOut, setGlobalTransOut] = React.useState<TransitionType>('none');
+  const [globalTransOut, setGlobalTransOut] = useState<TransitionType>('crossfade');
+  const [activeTab, setActiveTab] = useState<'transform' | 'transitions' | 'media' | 'color' | 'text'>('transform');
 
   const triggerPreview = (time: number) => {
     setCurrentTime(time);
@@ -33,75 +195,146 @@ export function PropertiesPanel() {
 
   if (!selectedClip) {
     return (
-      <div className="flex flex-col h-full bg-zinc-900">
-        <div className="p-4 border-b border-zinc-800">
-          <h2 className="text-sm font-semibold text-zinc-400 uppercase tracking-wider">Projeto</h2>
+      <div className="flex flex-col h-full bg-zinc-900 border-l border-zinc-800 select-none overflow-y-auto">
+        <div className="p-3.5 border-b border-zinc-800 flex items-center justify-between bg-zinc-950/40">
+          <div className="flex items-center gap-2">
+            <Settings size={18} className="text-blue-500" />
+            <h2 className="text-sm font-bold text-white tracking-wide uppercase">Configurações do Projeto</h2>
+          </div>
         </div>
         
         <div className="p-4 space-y-6">
-          <PropertySection title="Informações" icon={<Settings size={14} />}>
-            <div className="space-y-2">
-              <div className="flex justify-between text-xs">
-                <span className="text-zinc-500">Resolução</span>
-                <span className="text-zinc-300 font-mono">{project.width}x{project.height}</span>
+          {/* Project Details */}
+          <PropertySection title="Especificações" icon={<Layers size={15} />}>
+            <div className="space-y-3 bg-zinc-950/60 p-3.5 rounded-lg border border-zinc-800/80 text-sm">
+              <div className="flex justify-between items-center">
+                <span className="text-zinc-400 font-medium">Resolução</span>
+                <span className="text-white font-mono font-bold">{project.width}x{project.height}</span>
               </div>
-              <div className="flex justify-between text-xs">
-                <span className="text-zinc-500">FPS</span>
-                <span className="text-zinc-300 font-mono">{project.fps}</span>
+              <div className="flex justify-between items-center">
+                <span className="text-zinc-400 font-medium">Taxa de Quadros</span>
+                <span className="text-white font-mono font-bold">{project.fps} FPS</span>
               </div>
-              <div className="flex justify-between text-xs">
-                <span className="text-zinc-500">Clipes</span>
-                <span className="text-zinc-300 font-mono">{project.clips.length}</span>
+              <div className="flex justify-between items-center">
+                <span className="text-zinc-400 font-medium">Duração Total</span>
+                <span className="text-white font-mono font-bold">{Math.round(project.duration)}s</span>
+              </div>
+              <div className="flex justify-between items-center">
+                <span className="text-zinc-400 font-medium">Total de Clipes</span>
+                <span className="text-white font-mono font-bold">{project.clips.length}</span>
               </div>
             </div>
           </PropertySection>
 
-          <PropertySection title="Transições em Massa" icon={<ArrowLeftRight size={14} />}>
-            <div className="space-y-4">
-              <div className="space-y-2">
-                <label className="text-[10px] text-zinc-500 uppercase font-bold">Tipo de Transição (Saída)</label>
+          {/* Aspect Ratio Presets */}
+          <PropertySection title="Formato / Proporção" icon={<Maximize2 size={15} />}>
+            <div className="grid grid-cols-2 gap-2.5">
+              {[
+                { id: '16:9', label: '16:9 YouTube', desc: '1920x1080' },
+                { id: '9:16', label: '9:16 Shorts/Reels', desc: '1080x1920' },
+                { id: '1:1', label: '1:1 Quadrado', desc: '1080x1080' },
+                { id: '21:9', label: '21:9 Cinema', desc: '2560x1080' }
+              ].map((res) => (
+                <button
+                  key={res.id}
+                  onClick={() => setAspectRatio(res.id as AspectRatioPreset)}
+                  className={`p-2.5 rounded-lg text-left border transition-all ${
+                    (project.aspectRatioPreset || '16:9') === res.id
+                      ? 'border-blue-500 bg-blue-600/15 text-white'
+                      : 'border-zinc-800 bg-zinc-950/40 text-zinc-300 hover:border-zinc-700 hover:text-white'
+                  }`}
+                >
+                  <p className="text-xs font-bold">{res.label}</p>
+                  <p className="text-xs text-zinc-400 font-mono mt-0.5">{res.desc}</p>
+                </button>
+              ))}
+            </div>
+          </PropertySection>
+
+          {/* Smart System Resource Mode */}
+          <PropertySection title="Uso de Recursos do Sistema" icon={<Cpu size={15} />}>
+            <div className="space-y-2.5 bg-zinc-950/60 p-3.5 rounded-lg border border-zinc-800/80">
+              <div className="flex items-center justify-between text-xs mb-1">
+                <span className="text-zinc-300 font-semibold">Modo de Desempenho</span>
+                <span className="text-emerald-400 font-mono text-xs font-bold flex items-center gap-1">
+                  <Zap size={13} />
+                  {performanceMode === 'quality' ? 'Máximo' : performanceMode === 'balanced' ? 'Equilibrado' : 'Economia'}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-3 gap-1.5 pt-1">
+                {(['quality', 'balanced', 'economy'] as PerformanceMode[]).map((mode) => (
+                  <button
+                    key={mode}
+                    onClick={() => setPerformanceMode(mode)}
+                    className={`py-2 px-2.5 rounded-md text-xs font-bold transition-colors capitalize ${
+                      performanceMode === mode
+                        ? 'bg-blue-600 text-white shadow'
+                        : 'bg-zinc-900 hover:bg-zinc-800 text-zinc-300'
+                    }`}
+                  >
+                    {mode === 'quality' ? 'Qualidade' : mode === 'balanced' ? 'Balanceado' : 'Econômico'}
+                  </button>
+                ))}
+              </div>
+              <p className="text-xs text-zinc-400 pt-1 leading-relaxed">
+                {performanceMode === 'quality' 
+                  ? 'Renderização em tempo real sem throttle para edição de alta precisão.' 
+                  : performanceMode === 'balanced'
+                    ? 'Otimiza o uso de RAM e aceleração por hardware GPU sem perder nitidez.'
+                    : 'Economiza bateria e reduz ciclos de CPU durante scrub na timeline.'}
+              </p>
+            </div>
+          </PropertySection>
+
+          {/* Bulk Transitions */}
+          <PropertySection title="Transições em Massa (Todos os Clipes)" icon={<ArrowLeftRight size={13} />}>
+            <div className="space-y-3 bg-zinc-950/60 p-3 rounded-lg border border-zinc-800/80">
+              <div className="space-y-1">
+                <label className="text-xs text-zinc-300 font-semibold">Tipo de Transição</label>
                 <select 
-                  className="w-full bg-zinc-800 border border-zinc-700 rounded p-1.5 text-xs text-zinc-200 outline-none focus:border-blue-500"
+                  className="w-full bg-zinc-900 border border-zinc-700/80 rounded-md p-2 text-sm text-zinc-200 focus:outline-none focus:border-blue-500 font-medium"
                   value={globalTransOut}
                   onChange={(e) => setGlobalTransOut(e.target.value as TransitionType)}
                 >
                   <option value="none">Nenhuma</option>
-                  <option value="crossfade">Crossfade</option>
-                  <option value="fade-to-black">Fade to Black</option>
-                  <option value="fade-to-white">Fade to White</option>
-                  <option value="wipe-left">Wipe Left</option>
-                  <option value="wipe-right">Wipe Right</option>
-                  <option value="wipe-up">Wipe Up</option>
-                  <option value="wipe-down">Wipe Down</option>
-                  <option value="zoom">Zoom</option>
-                  <option value="funnel">Funil</option>
-                  <option value="puzzle">Quebra Cabeça</option>
-                  <option value="star">Estrela</option>
+                  <option value="crossfade">Crossfade (Dissolução Suave)</option>
+                  <option value="fade-to-black">Fade para Preto (Esmaecer)</option>
+                  <option value="fade-to-white">Fade para Branco (Clarão)</option>
+                  <option value="wipe-left">Wipe Esquerda</option>
+                  <option value="wipe-right">Wipe Direita</option>
+                  <option value="wipe-up">Wipe Cima</option>
+                  <option value="wipe-down">Wipe Baixo</option>
+                  <option value="zoom">Zoom Dinâmico</option>
+                  <option value="funnel">Funil Circular</option>
+                  <option value="puzzle">Quebra-Cabeça (Blocos)</option>
+                  <option value="star">Estrela Mágica</option>
                 </select>
+
+                <TransitionPreviewMini type={globalTransOut} />
               </div>
 
               <button 
                 onClick={() => {
-                  const outEffect = globalTransOut === 'none' ? undefined : { type: globalTransOut, duration: 1 };
+                  const outEffect = globalTransOut === 'none' ? undefined : { type: globalTransOut, duration: 0.8 };
                   applyTransitionToAll({ out: outEffect });
                 }}
                 disabled={project.clips.length === 0}
-                className="w-full bg-blue-600 hover:bg-blue-500 disabled:bg-zinc-800 disabled:text-zinc-600 text-white text-[10px] font-bold py-2 rounded transition-colors flex items-center justify-center gap-2 uppercase tracking-wider"
+                className="w-full bg-blue-600 hover:bg-blue-500 disabled:bg-zinc-800 disabled:text-zinc-600 text-white text-xs font-bold py-2 rounded-md transition-colors flex items-center justify-center gap-2 shadow-sm cursor-pointer"
               >
-                <ArrowLeftRight size={12} />
-                Aplicar a todos os clips
+                <ArrowLeftRight size={13} />
+                <span>Aplicar a Todos os Clipes</span>
               </button>
-              
-              <p className="text-[10px] text-zinc-500 italic text-center">
-                Isso aplicará a transição de saída selecionada a cada clipe do projeto.
-              </p>
             </div>
           </PropertySection>
         </div>
 
-        <div className="mt-auto p-8 flex flex-col items-center justify-center text-zinc-600 opacity-50 border-t border-zinc-800/50">
-          <Layers size={48} strokeWidth={1} className="mb-4" />
-          <p className="text-xs text-center">Selecione um clip na timeline para editar suas propriedades específicas.</p>
+        <div className="mt-auto p-6 flex flex-col items-center justify-center text-zinc-600 border-t border-zinc-800/60 text-center">
+          <Layers size={36} strokeWidth={1} className="mb-2 text-zinc-600" />
+          <p className="text-xs text-zinc-400 font-medium">Nenhum clipe selecionado</p>
+          <p className="text-[11px] text-zinc-600 max-w-xs mt-1">
+            Clique em qualquer clipe na linha do tempo para ajustar posição, filtros, áudio e transições.
+          </p>
         </div>
       </div>
     );
@@ -111,298 +344,480 @@ export function PropertiesPanel() {
     if (selectedClipId) updateClip(selectedClipId, updates);
   };
 
+  const applyColorPreset = (preset: 'natural' | 'cinematic' | 'vintage' | 'noir' | 'cyberpunk') => {
+    switch (preset) {
+      case 'natural':
+        handleUpdate({ brightness: 1, contrast: 1, saturation: 1 });
+        break;
+      case 'cinematic':
+        handleUpdate({ brightness: 1.05, contrast: 1.25, saturation: 1.35 });
+        break;
+      case 'vintage':
+        handleUpdate({ brightness: 0.95, contrast: 1.15, saturation: 0.75 });
+        break;
+      case 'noir':
+        handleUpdate({ brightness: 1.0, contrast: 1.35, saturation: 0.0 });
+        break;
+      case 'cyberpunk':
+        handleUpdate({ brightness: 1.1, contrast: 1.3, saturation: 1.6 });
+        break;
+    }
+  };
+
   return (
-    <div className="flex flex-col h-full overflow-y-auto">
-      <div className="p-4 border-b border-zinc-800 bg-zinc-900 sticky top-0 z-10 flex items-center justify-between">
-        <h2 className="text-sm font-semibold text-white flex items-center gap-2">
-          Propriedades: <span className="text-zinc-400 font-normal truncate">{selectedClip.type}</span>
-        </h2>
-        <button 
-          onClick={() => setCurrentTime(selectedClip.startTime)}
-          className="flex items-center gap-1.5 px-2 py-1 bg-blue-600 hover:bg-blue-500 text-white rounded text-[10px] font-bold transition-colors"
-          title="Levar agulha ao início do clip"
-        >
-          <Timer size={12} />
-          Ir p/ Início
-        </button>
+    <div className="flex flex-col h-full bg-zinc-900 border-l border-zinc-800 select-none overflow-y-auto">
+      {/* Header with Clip Info & Quick Actions */}
+      <div className="p-3 border-b border-zinc-800 bg-zinc-950/50 sticky top-0 z-20 flex items-center justify-between">
+        <div className="flex items-center gap-2 min-w-0">
+          <div className="w-2 h-2 rounded-full bg-blue-500 shrink-0" />
+          <div className="min-w-0">
+            <h2 className="text-xs font-semibold text-white truncate capitalize">
+              {selectedClip.type === 'text' ? 'Texto: ' + (selectedClip.text || 'Sem título') : `Clipe: ${selectedClip.type}`}
+            </h2>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button 
+            onClick={() => setCurrentTime(selectedClip.startTime)}
+            className="flex items-center gap-1 px-2 py-1 bg-zinc-800 hover:bg-zinc-700 text-zinc-300 hover:text-white rounded text-[10px] font-semibold transition-colors border border-zinc-700"
+            title="Ir para o início do clipe"
+          >
+            <Timer size={11} />
+            <span>Início</span>
+          </button>
+
+          <button 
+            onClick={() => removeClip(selectedClip.id)}
+            className="p-1 hover:bg-rose-500/20 text-zinc-400 hover:text-rose-400 rounded transition-colors"
+            title="Excluir clipe (Del)"
+          >
+            <Trash2 size={13} />
+          </button>
+        </div>
       </div>
 
-      <div className="p-4 space-y-6">
-        {/* Transform Section */}
-        <PropertySection title="Transformar" icon={<Move size={14} />}>
-          <div className="grid grid-cols-2 gap-3">
-            <InputField label="X" value={selectedClip.x} onChange={(val) => handleUpdate({ x: parseFloat(val) })} />
-            <InputField label="Y" value={selectedClip.y} onChange={(val) => handleUpdate({ y: parseFloat(val) })} />
-            <InputField label="Largura" value={selectedClip.width} onChange={(val) => handleUpdate({ width: parseFloat(val) })} />
-            <InputField label="Altura" value={selectedClip.height} onChange={(val) => handleUpdate({ height: parseFloat(val) })} />
-            <InputField label="Escala" value={selectedClip.scale} step={0.1} onChange={(val) => handleUpdate({ scale: parseFloat(val) })} />
-            <InputField label="Rotação" value={selectedClip.rotation} onChange={(val) => handleUpdate({ rotation: parseFloat(val) })} />
-          </div>
-          
-          <div className="grid grid-cols-2 gap-2 mt-2">
-            <button 
-              onClick={() => handleUpdate({ x: 0, y: 0, width: project.width, height: project.height, scale: 1 })}
-              className="px-2 py-1.5 bg-zinc-800 hover:bg-zinc-700 rounded text-[10px] font-bold text-zinc-300 transition-colors"
-            >
-              Preencher Tela
-            </button>
-            <button 
-              onClick={() => {
-                const asset = useVideoStore.getState().assets.find(a => a.id === selectedClip.assetId);
-                if (asset && asset.width && asset.height) {
-                  const ratio = asset.width / asset.height;
-                  const projectRatio = project.width / project.height;
-                  let w, h;
-                  if (ratio > projectRatio) {
-                    w = project.width;
-                    h = w / ratio;
-                  } else {
-                    h = project.height;
-                    w = h * ratio;
-                  }
-                  handleUpdate({ x: (project.width - w) / 2, y: (project.height - h) / 2, width: w, height: h, scale: 1 });
-                }
-              }}
-              className="px-2 py-1.5 bg-zinc-800 hover:bg-zinc-700 rounded text-[10px] font-bold text-zinc-300 transition-colors"
-            >
-              Ajustar Tela
-            </button>
-          </div>
-
-          <SliderField label="Opacidade" value={selectedClip.opacity} min={0} max={1} step={0.01} onChange={(val) => handleUpdate({ opacity: val })} />
-        </PropertySection>
-
-        {/* Transitions Section */}
-        <PropertySection title="Transições" icon={<ArrowLeftRight size={14} />}>
-          <div className="space-y-4">
-            <div className="flex flex-col gap-2">
-              <div className="flex items-center justify-between">
-                <span className="text-[10px] text-zinc-500 uppercase font-bold">Saída (Fim do clipe)</span>
-                {selectedClip.transitionOut && selectedClip.transitionOut.type !== 'none' && (
-                  <button 
-                    onClick={() => triggerPreview(selectedClip.startTime + selectedClip.duration - (selectedClip.transitionOut?.duration || 1) - 0.5)}
-                    className="p-1 hover:bg-zinc-800 rounded text-blue-500 transition-colors"
-                    title="Prever Transição de Saída"
-                  >
-                    <Play size={12} fill="currentColor" />
-                  </button>
-                )}
-              </div>
-              <select 
-                className="w-full bg-zinc-800 border border-zinc-700 rounded p-1.5 text-xs text-zinc-200 outline-none focus:border-blue-500"
-                value={selectedClip.transitionOut?.type || 'none'}
-                onChange={(e) => {
-                  const type = e.target.value as TransitionType;
-                  const duration = selectedClip.transitionOut?.duration || 1;
-                  handleUpdate({ 
-                    transitionOut: type === 'none' ? undefined : { type, duration } 
-                  });
-                  if (type !== 'none') {
-                    triggerPreview(selectedClip.startTime + selectedClip.duration - duration - 0.5);
-                  }
-                }}
-              >
-                <option value="none">Nenhuma</option>
-                <option value="crossfade">Crossfade</option>
-                <option value="fade-to-black">Fade to Black</option>
-                <option value="fade-to-white">Fade to White</option>
-                <option value="wipe-left">Wipe Left</option>
-                <option value="wipe-right">Wipe Right</option>
-                <option value="wipe-up">Wipe Up</option>
-                <option value="wipe-down">Wipe Down</option>
-                <option value="zoom">Zoom</option>
-                <option value="funnel">Funil</option>
-                <option value="puzzle">Quebra Cabeça</option>
-                <option value="star">Estrela</option>
-              </select>
-              
-              {selectedClip.transitionOut && selectedClip.transitionOut.type !== 'none' && (
-                <SliderField 
-                  label="Duração da Saída (s)" 
-                  value={selectedClip.transitionOut.duration} 
-                  min={0.1} 
-                  max={5} 
-                  step={0.1} 
-                  onChange={(val) => {
-                    handleUpdate({ transitionOut: { ...selectedClip.transitionOut!, duration: val } });
-                    triggerPreview(selectedClip.startTime + selectedClip.duration - val - 0.5);
-                  }} 
-                />
-              )}
-
-              <button 
-                onClick={() => {
-                  applyTransitionToAll({ 
-                    out: selectedClip.transitionOut
-                  });
-                }}
-                className="mt-2 w-full px-2 py-1.5 bg-zinc-800 hover:bg-zinc-700 rounded text-[9px] font-bold text-zinc-400 hover:text-white transition-colors border border-zinc-700 uppercase tracking-wider flex items-center justify-center gap-1.5"
-              >
-                <ArrowLeftRight size={10} />
-                Aplicar esta saída a todos os clips
-              </button>
-            </div>
-
-            <div className="flex flex-col gap-2 pt-2 border-t border-zinc-800">
-              <div className="flex items-center justify-between">
-                <span className="text-[10px] text-zinc-500 uppercase font-bold">Entrada (Início do clipe)</span>
-                {selectedClip.transitionIn && selectedClip.transitionIn.type !== 'none' && (
-                  <button 
-                    onClick={() => triggerPreview(selectedClip.startTime)}
-                    className="p-1 hover:bg-zinc-800 rounded text-blue-500 transition-colors"
-                    title="Prever Transição de Entrada"
-                  >
-                    <Play size={12} fill="currentColor" />
-                  </button>
-                )}
-              </div>
-              <select 
-                className="w-full bg-zinc-800 border border-zinc-700 rounded p-1.5 text-xs text-zinc-200 outline-none focus:border-blue-500"
-                value={selectedClip.transitionIn?.type || 'none'}
-                onChange={(e) => {
-                  const type = e.target.value as TransitionType;
-                  const duration = selectedClip.transitionIn?.duration || 1;
-                  handleUpdate({ 
-                    transitionIn: type === 'none' ? undefined : { type, duration } 
-                  });
-                  if (type !== 'none') {
-                    triggerPreview(selectedClip.startTime);
-                  }
-                }}
-              >
-                <option value="none">Nenhuma</option>
-                <option value="crossfade">Crossfade</option>
-                <option value="fade-to-black">Fade to Black</option>
-                <option value="fade-to-white">Fade to White</option>
-                <option value="zoom">Zoom</option>
-                <option value="funnel">Funil</option>
-                <option value="puzzle">Quebra Cabeça</option>
-                <option value="star">Estrela</option>
-              </select>
-
-              {selectedClip.transitionIn && selectedClip.transitionIn.type !== 'none' && (
-                <SliderField 
-                  label="Duração da Entrada (s)" 
-                  value={selectedClip.transitionIn.duration} 
-                  min={0.1} 
-                  max={5} 
-                  step={0.1} 
-                  onChange={(val) => {
-                    handleUpdate({ transitionIn: { ...selectedClip.transitionIn!, duration: val } });
-                    triggerPreview(selectedClip.startTime);
-                  }} 
-                />
-              )}
-
-              <button 
-                onClick={() => {
-                  applyTransitionToAll({ 
-                    in: selectedClip.transitionIn
-                  });
-                }}
-                className="mt-2 w-full px-2 py-1.5 bg-zinc-800 hover:bg-zinc-700 rounded text-[9px] font-bold text-zinc-400 hover:text-white transition-colors border border-zinc-700 uppercase tracking-wider flex items-center justify-center gap-1.5"
-              >
-                <ArrowLeftRight size={10} />
-                Aplicar esta entrada a todos os clips
-              </button>
-            </div>
-          </div>
-        </PropertySection>
-
-        {/* Media Section */}
+      {/* Tabs */}
+      <div className="flex items-center border-b border-zinc-800 bg-zinc-950/30 px-2 text-[11px] font-medium text-zinc-400 overflow-x-auto">
+        <button
+          onClick={() => setActiveTab('transform')}
+          className={`py-2 px-3 border-b-2 transition-colors whitespace-nowrap ${
+            activeTab === 'transform' ? 'border-blue-500 text-white font-semibold' : 'border-transparent hover:text-zinc-200'
+          }`}
+        >
+          Transformar
+        </button>
+        <button
+          onClick={() => setActiveTab('transitions')}
+          className={`py-2 px-3 border-b-2 transition-colors whitespace-nowrap ${
+            activeTab === 'transitions' ? 'border-blue-500 text-white font-semibold' : 'border-transparent hover:text-zinc-200'
+          }`}
+        >
+          Transições
+        </button>
         {(selectedClip.type === 'video' || selectedClip.type === 'audio') && (
-          <PropertySection title="Áudio & Vídeo" icon={<Volume2 size={14} />}>
-            <div className="space-y-2">
-              <SliderField label="Volume" value={selectedClip.volume} min={0} max={2} step={0.01} onChange={(val) => handleUpdate({ volume: val })} />
-              <div className="flex flex-col gap-1.5">
+          <button
+            onClick={() => setActiveTab('media')}
+            className={`py-2 px-3 border-b-2 transition-colors whitespace-nowrap ${
+              activeTab === 'media' ? 'border-blue-500 text-white font-semibold' : 'border-transparent hover:text-zinc-200'
+            }`}
+          >
+            Áudio
+          </button>
+        )}
+        {(selectedClip.type === 'video' || selectedClip.type === 'image') && (
+          <button
+            onClick={() => setActiveTab('color')}
+            className={`py-2 px-3 border-b-2 transition-colors whitespace-nowrap ${
+              activeTab === 'color' ? 'border-blue-500 text-white font-semibold' : 'border-transparent hover:text-zinc-200'
+            }`}
+          >
+            Filtros
+          </button>
+        )}
+        {selectedClip.type === 'text' && (
+          <button
+            onClick={() => setActiveTab('text')}
+            className={`py-2 px-3 border-b-2 transition-colors whitespace-nowrap ${
+              activeTab === 'text' ? 'border-blue-500 text-white font-semibold' : 'border-transparent hover:text-zinc-200'
+            }`}
+          >
+            Texto
+          </button>
+        )}
+      </div>
+
+      {/* Tab Content */}
+      <div className="p-4 space-y-6">
+        {/* Transform Tab */}
+        {activeTab === 'transform' && (
+          <div className="space-y-5">
+            <PropertySection title="Posicionamento e Escala" icon={<Move size={13} />}>
+              <div className="grid grid-cols-2 gap-2.5">
+                <InputField label="Posição X" value={Math.round(selectedClip.x)} onChange={(val) => handleUpdate({ x: parseFloat(val) || 0 })} />
+                <InputField label="Posição Y" value={Math.round(selectedClip.y)} onChange={(val) => handleUpdate({ y: parseFloat(val) || 0 })} />
+                <InputField label="Largura" value={Math.round(selectedClip.width)} onChange={(val) => handleUpdate({ width: parseFloat(val) || 100 })} />
+                <InputField label="Altura" value={Math.round(selectedClip.height)} onChange={(val) => handleUpdate({ height: parseFloat(val) || 100 })} />
+                <InputField label="Escala" value={selectedClip.scale} step={0.05} onChange={(val) => handleUpdate({ scale: Math.max(0.05, parseFloat(val) || 1) })} />
+                <InputField label="Rotação (°)" value={selectedClip.rotation || 0} step={15} onChange={(val) => handleUpdate({ rotation: parseFloat(val) || 0 })} />
+              </div>
+
+              {/* Quick Transform Alignment Presets */}
+              <div className="grid grid-cols-3 gap-1.5 pt-2">
+                <button 
+                  onClick={() => handleUpdate({ x: 0, y: 0, width: project.width, height: project.height, scale: 1, rotation: 0 })}
+                  className="px-2 py-1.5 bg-zinc-800 hover:bg-zinc-700 rounded text-[10px] font-semibold text-zinc-200 transition-colors"
+                >
+                  Preencher
+                </button>
                 <button 
                   onClick={() => {
-                    project.clips.forEach(c => {
-                      if (c.type === 'video' || c.type === 'audio') {
-                        updateClip(c.id, { volume: selectedClip.volume });
-                      }
-                    });
+                    const asset = useVideoStore.getState().assets.find(a => a.id === selectedClip.assetId);
+                    const aw = asset?.width || selectedClip.width || 1920;
+                    const ah = asset?.height || selectedClip.height || 1080;
+                    const ratio = aw / ah;
+                    const projectRatio = project.width / project.height;
+                    let w: number, h: number;
+                    if (ratio > projectRatio) {
+                      w = project.width;
+                      h = w / ratio;
+                    } else {
+                      h = project.height;
+                      w = h * ratio;
+                    }
+                    handleUpdate({ x: (project.width - w) / 2, y: (project.height - h) / 2, width: w, height: h, scale: 1 });
                   }}
-                  className="w-full px-2 py-1.5 bg-zinc-800 hover:bg-zinc-700 rounded text-[9px] font-bold text-zinc-400 hover:text-white transition-colors border border-zinc-700 uppercase tracking-wider"
+                  className="px-2 py-1.5 bg-zinc-800 hover:bg-zinc-700 rounded text-[10px] font-semibold text-zinc-200 transition-colors"
                 >
-                  Aplicar volume a todos os clips
+                  Ajustar
                 </button>
-                {selectedClip.type === 'audio' && (
-                  <button 
-                    onClick={() => {
-                      const visualClips = project.clips.filter(c => c.type === 'video' || c.type === 'image');
-                      if (visualClips.length > 0) {
-                        const projectEnd = Math.max(...visualClips.map(c => c.startTime + c.duration));
-                        const newDuration = Math.max(0, projectEnd - selectedClip.startTime);
-                        handleUpdate({ 
-                          duration: newDuration,
-                          fadeOutDuration: 2 // Default 2s fade out when adjusting
-                        });
-                      }
-                    }}
-                    className="w-full px-2 py-1.5 bg-zinc-800 hover:bg-zinc-700 rounded text-[9px] font-bold text-zinc-400 hover:text-white transition-colors border border-zinc-700 uppercase tracking-wider"
-                  >
-                    Ajustar ao tempo do projeto (com Fade Out)
-                  </button>
-                )}
+                <button 
+                  onClick={() => handleUpdate({ x: (project.width - selectedClip.width) / 2, y: (project.height - selectedClip.height) / 2 })}
+                  className="px-2 py-1.5 bg-zinc-800 hover:bg-zinc-700 rounded text-[10px] font-semibold text-zinc-200 transition-colors"
+                >
+                  Centralizar
+                </button>
               </div>
-            </div>
-            <div className="space-y-3 mt-4 pt-4 border-t border-zinc-800">
-              <SliderField 
-                label="Fade In (s)" 
-                value={selectedClip.fadeInDuration || 0} 
-                min={0} 
-                max={5} 
-                step={0.1} 
-                onChange={(val) => handleUpdate({ fadeInDuration: val })} 
-              />
-              <SliderField 
-                label="Fade Out (s)" 
-                value={selectedClip.fadeOutDuration || 0} 
-                min={0} 
-                max={5} 
-                step={0.1} 
-                onChange={(val) => handleUpdate({ fadeOutDuration: val })} 
-              />
-            </div>
-            <div className="grid grid-cols-2 gap-3 mt-4">
-              <InputField label="Velocidade" value={selectedClip.speed} step={0.25} onChange={(val) => handleUpdate({ speed: parseFloat(val) })} />
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <InputField label="Fade In" value={selectedClip.fadeIn} step={0.1} onChange={(val) => handleUpdate({ fadeIn: parseFloat(val) })} />
-              <InputField label="Fade Out" value={selectedClip.fadeOut} step={0.1} onChange={(val) => handleUpdate({ fadeOut: parseFloat(val) })} />
-            </div>
-          </PropertySection>
+
+              <div className="pt-2">
+                <SliderField label="Opacidade" value={selectedClip.opacity} min={0} max={1} step={0.01} onChange={(val) => handleUpdate({ opacity: val })} />
+              </div>
+            </PropertySection>
+          </div>
         )}
 
-        {/* Filters Section */}
-        <PropertySection title="Cor e Filtros" icon={<Palette size={14} />}>
-          <SliderField label="Brilho" value={selectedClip.brightness} min={0} max={2} step={0.01} onChange={(val) => handleUpdate({ brightness: val })} />
-          <SliderField label="Contraste" value={selectedClip.contrast} min={0} max={2} step={0.01} onChange={(val) => handleUpdate({ contrast: val })} />
-          <SliderField label="Saturação" value={selectedClip.saturation} min={0} max={2} step={0.01} onChange={(val) => handleUpdate({ saturation: val })} />
-        </PropertySection>
+        {/* Transitions Tab */}
+        {activeTab === 'transitions' && (
+          <div className="space-y-5">
+            {/* Transition Out */}
+            <PropertySection title="Transição de Saída (Fim)" icon={<ArrowLeftRight size={13} />}>
+              <div className="space-y-3 bg-zinc-950/60 p-3 rounded-lg border border-zinc-800/80">
+                <div className="flex items-center justify-between">
+                  <span className="text-[10px] text-zinc-400 uppercase font-semibold">Efeito</span>
+                  {selectedClip.transitionOut && selectedClip.transitionOut.type !== 'none' && (
+                    <button 
+                      onClick={() => triggerPreview(selectedClip.startTime + selectedClip.duration - (selectedClip.transitionOut?.duration || 1) - 0.4)}
+                      className="flex items-center gap-1 text-[10px] text-blue-400 hover:text-blue-300 font-semibold"
+                    >
+                      <Play size={10} fill="currentColor" />
+                      <span>Prévia</span>
+                    </button>
+                  )}
+                </div>
 
-        {/* Text Section */}
-        {selectedClip.type === 'text' && (
-          <PropertySection title="Texto" icon={<Type size={14} />}>
-            <textarea 
-              className="w-full bg-zinc-800 border border-zinc-700 rounded p-2 text-sm focus:border-blue-500 outline-none min-h-[80px]"
-              value={selectedClip.text || ''}
-              onChange={(e) => handleUpdate({ text: e.target.value })}
-            />
-            <div className="grid grid-cols-2 gap-3">
-              <InputField label="Tamanho" value={selectedClip.fontSize || 24} onChange={(val) => handleUpdate({ fontSize: parseInt(val) })} />
-              <div className="flex flex-col gap-1">
-                <span className="text-[10px] text-zinc-500 uppercase font-bold">Cor</span>
-                <input 
-                  type="color" 
-                  className="w-full h-8 bg-zinc-800 border border-zinc-700 rounded p-0.5 cursor-pointer"
-                  value={selectedClip.color || '#ffffff'}
-                  onChange={(e) => handleUpdate({ color: e.target.value })}
-                />
+                <select 
+                  className="w-full bg-zinc-900 border border-zinc-700/80 rounded-md p-1.5 text-xs text-zinc-200 outline-none focus:border-blue-500"
+                  value={selectedClip.transitionOut?.type || 'none'}
+                  onChange={(e) => {
+                    const type = e.target.value as TransitionType;
+                    const duration = selectedClip.transitionOut?.duration || 0.8;
+                    handleUpdate({ 
+                      transitionOut: type === 'none' ? undefined : { type, duration } 
+                    });
+                    if (type !== 'none') {
+                      triggerPreview(selectedClip.startTime + selectedClip.duration - duration - 0.4);
+                    }
+                  }}
+                >
+                  <option value="none">Nenhuma</option>
+                  <option value="crossfade">Crossfade (Dissolução Suave)</option>
+                  <option value="fade-to-black">Fade para Preto (Esmaecer)</option>
+                  <option value="fade-to-white">Fade para Branco (Clarão)</option>
+                  <option value="wipe-left">Wipe Esquerda</option>
+                  <option value="wipe-right">Wipe Direita</option>
+                  <option value="wipe-up">Wipe Cima</option>
+                  <option value="wipe-down">Wipe Baixo</option>
+                  <option value="zoom">Zoom Dinâmico</option>
+                  <option value="funnel">Funil Circular</option>
+                  <option value="puzzle">Quebra-Cabeça (Blocos)</option>
+                  <option value="star">Estrela Mágica</option>
+                </select>
+
+                <TransitionPreviewMini type={selectedClip.transitionOut?.type || 'none'} />
+                
+                {selectedClip.transitionOut && selectedClip.transitionOut.type !== 'none' && (
+                  <SliderField 
+                    label="Duração (segundos)" 
+                    value={selectedClip.transitionOut.duration} 
+                    min={0.2} 
+                    max={4} 
+                    step={0.1} 
+                    onChange={(val) => {
+                      handleUpdate({ transitionOut: { ...selectedClip.transitionOut!, duration: val } });
+                    }} 
+                  />
+                )}
+
+                <button 
+                  onClick={() => {
+                    applyTransitionToAll({ out: selectedClip.transitionOut });
+                  }}
+                  className="w-full py-1.5 bg-zinc-800 hover:bg-zinc-700 rounded text-xs font-semibold text-zinc-300 hover:text-white transition-colors border border-zinc-700 flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <ArrowLeftRight size={12} />
+                  <span>Aplicar esta saída a todos</span>
+                </button>
               </div>
-            </div>
-          </PropertySection>
+            </PropertySection>
+
+            {/* Transition In */}
+            <PropertySection title="Transição de Entrada (Início)" icon={<ArrowLeftRight size={13} />}>
+              <div className="space-y-3 bg-zinc-950/60 p-3 rounded-lg border border-zinc-800/80">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs text-zinc-300 font-semibold">Efeito</span>
+                  {selectedClip.transitionIn && selectedClip.transitionIn.type !== 'none' && (
+                    <button 
+                      onClick={() => triggerPreview(selectedClip.startTime)}
+                      className="flex items-center gap-1 text-xs text-blue-400 hover:text-blue-300 font-semibold"
+                    >
+                      <Play size={11} fill="currentColor" />
+                      <span>Prévia</span>
+                    </button>
+                  )}
+                </div>
+
+                <select 
+                  className="w-full bg-zinc-900 border border-zinc-700/80 rounded-md p-2 text-sm text-zinc-200 outline-none focus:border-blue-500 font-medium"
+                  value={selectedClip.transitionIn?.type || 'none'}
+                  onChange={(e) => {
+                    const type = e.target.value as TransitionType;
+                    const duration = selectedClip.transitionIn?.duration || 0.8;
+                    handleUpdate({ 
+                      transitionIn: type === 'none' ? undefined : { type, duration } 
+                    });
+                    if (type !== 'none') {
+                      triggerPreview(selectedClip.startTime);
+                    }
+                  }}
+                >
+                  <option value="none">Nenhuma</option>
+                  <option value="crossfade">Crossfade (Dissolução Suave)</option>
+                  <option value="fade-to-black">Fade a partir de Preto</option>
+                  <option value="fade-to-white">Fade a partir de Branco</option>
+                  <option value="wipe-left">Wipe Esquerda</option>
+                  <option value="wipe-right">Wipe Direita</option>
+                  <option value="wipe-up">Wipe Cima</option>
+                  <option value="wipe-down">Wipe Baixo</option>
+                  <option value="zoom">Zoom Dinâmico</option>
+                  <option value="funnel">Funil Circular</option>
+                  <option value="puzzle">Quebra-Cabeça (Blocos)</option>
+                  <option value="star">Estrela Mágica</option>
+                </select>
+
+                <TransitionPreviewMini type={selectedClip.transitionIn?.type || 'none'} />
+
+                {selectedClip.transitionIn && selectedClip.transitionIn.type !== 'none' && (
+                  <SliderField 
+                    label="Duração (segundos)" 
+                    value={selectedClip.transitionIn.duration} 
+                    min={0.2} 
+                    max={4} 
+                    step={0.1} 
+                    onChange={(val) => {
+                      handleUpdate({ transitionIn: { ...selectedClip.transitionIn!, duration: val } });
+                    }} 
+                  />
+                )}
+              </div>
+            </PropertySection>
+          </div>
+        )}
+
+        {/* Media & Audio Tab */}
+        {activeTab === 'media' && (selectedClip.type === 'video' || selectedClip.type === 'audio') && (
+          <div className="space-y-5">
+            <PropertySection title="Volume e Fade" icon={<Volume2 size={13} />}>
+              <div className="space-y-3 bg-zinc-950/60 p-3 rounded-lg border border-zinc-800/80">
+                <SliderField 
+                  label="Volume" 
+                  value={selectedClip.volume} 
+                  min={0} 
+                  max={2} 
+                  step={0.05} 
+                  onChange={(val) => handleUpdate({ volume: val })} 
+                />
+
+                <div className="grid grid-cols-2 gap-2 pt-1">
+                  <SliderField 
+                    label="Fade In (s)" 
+                    value={selectedClip.fadeInDuration || 0} 
+                    min={0} 
+                    max={4} 
+                    step={0.1} 
+                    onChange={(val) => handleUpdate({ fadeInDuration: val })} 
+                  />
+                  <SliderField 
+                    label="Fade Out (s)" 
+                    value={selectedClip.fadeOutDuration || 0} 
+                    min={0} 
+                    max={4} 
+                    step={0.1} 
+                    onChange={(val) => handleUpdate({ fadeOutDuration: val })} 
+                  />
+                </div>
+
+                <div className="pt-2">
+                  <InputField 
+                    label="Velocidade de Reprodução" 
+                    value={selectedClip.speed} 
+                    step={0.25} 
+                    onChange={(val) => handleUpdate({ speed: Math.max(0.25, Math.min(4, parseFloat(val) || 1)) })} 
+                  />
+                </div>
+
+                <div className="pt-2 space-y-1.5">
+                  <button 
+                    onClick={() => {
+                      project.clips.forEach(c => {
+                        if (c.type === 'video' || c.type === 'audio') {
+                          updateClip(c.id, { volume: selectedClip.volume });
+                        }
+                      });
+                    }}
+                    className="w-full py-1.5 bg-zinc-800 hover:bg-zinc-700 rounded text-[10px] font-semibold text-zinc-300 hover:text-white transition-colors border border-zinc-700"
+                  >
+                    Aplicar este volume a todos os clipes
+                  </button>
+
+                  {selectedClip.type === 'audio' && (
+                    <button 
+                      onClick={() => {
+                        const visualClips = project.clips.filter(c => c.type === 'video' || c.type === 'image');
+                        if (visualClips.length > 0) {
+                          const projectEnd = Math.max(...visualClips.map(c => c.startTime + c.duration));
+                          const newDuration = Math.max(0.5, projectEnd - selectedClip.startTime);
+                          handleUpdate({ 
+                            duration: newDuration,
+                            fadeOutDuration: 1.5
+                          });
+                        }
+                      }}
+                      className="w-full py-1.5 bg-blue-600/20 hover:bg-blue-600/30 text-blue-300 rounded text-[10px] font-semibold transition-colors border border-blue-500/30"
+                    >
+                      Ajustar Duração ao Projeto (+ Fade Out)
+                    </button>
+                  )}
+                </div>
+              </div>
+            </PropertySection>
+          </div>
+        )}
+
+        {/* Color & Filters Tab */}
+        {activeTab === 'color' && (
+          <div className="space-y-5">
+            <PropertySection title="Presets de Cor (Color Grading)" icon={<Sparkles size={13} />}>
+              <div className="grid grid-cols-2 gap-2">
+                {[
+                  { id: 'natural', label: 'Natural', desc: 'Cores Padrão' },
+                  { id: 'cinematic', label: 'Cinemático', desc: 'Teal & Orange' },
+                  { id: 'vintage', label: 'Filme Retrô', desc: 'Calor & Grão' },
+                  { id: 'noir', label: 'Noir P&B', desc: 'Alto Contraste' },
+                  { id: 'cyberpunk', label: 'Cyberpunk', desc: 'Vibrante Neon' },
+                ].map((preset) => (
+                  <button
+                    key={preset.id}
+                    onClick={() => applyColorPreset(preset.id as any)}
+                    className="p-2 rounded-lg bg-zinc-950/60 hover:bg-zinc-800 border border-zinc-800 hover:border-zinc-700 text-left transition-colors"
+                  >
+                    <p className="text-xs font-semibold text-zinc-200">{preset.label}</p>
+                    <p className="text-[10px] text-zinc-500">{preset.desc}</p>
+                  </button>
+                ))}
+              </div>
+            </PropertySection>
+
+            <PropertySection title="Ajustes Manuais" icon={<Palette size={13} />}>
+              <div className="space-y-3 bg-zinc-950/60 p-3 rounded-lg border border-zinc-800/80">
+                <SliderField label="Brilho" value={selectedClip.brightness} min={0} max={2} step={0.02} onChange={(val) => handleUpdate({ brightness: val })} />
+                <SliderField label="Contraste" value={selectedClip.contrast} min={0} max={2} step={0.02} onChange={(val) => handleUpdate({ contrast: val })} />
+                <SliderField label="Saturação" value={selectedClip.saturation} min={0} max={2} step={0.02} onChange={(val) => handleUpdate({ saturation: val })} />
+              </div>
+            </PropertySection>
+          </div>
+        )}
+
+        {/* Text Tab */}
+        {activeTab === 'text' && selectedClip.type === 'text' && (
+          <div className="space-y-5">
+            <PropertySection title="Conteúdo do Texto" icon={<Type size={13} />}>
+              <div className="space-y-3 bg-zinc-950/60 p-3 rounded-lg border border-zinc-800/80">
+                <textarea 
+                  className="w-full bg-zinc-900 border border-zinc-700 rounded-md p-2 text-xs text-white focus:border-blue-500 outline-none min-h-[70px] resize-none"
+                  value={selectedClip.text || ''}
+                  onChange={(e) => handleUpdate({ text: e.target.value })}
+                  placeholder="Digite o texto aqui..."
+                />
+
+                <div className="grid grid-cols-2 gap-2">
+                  <InputField label="Tamanho da Fonte" value={selectedClip.fontSize || 48} onChange={(val) => handleUpdate({ fontSize: parseInt(val) || 24 })} />
+                  
+                  <div className="flex flex-col gap-1">
+                    <span className="text-[10px] text-zinc-400 uppercase font-semibold">Cor do Texto</span>
+                    <div className="flex items-center gap-2">
+                      <input 
+                        type="color" 
+                        className="w-8 h-7 bg-zinc-800 border border-zinc-700 rounded cursor-pointer"
+                        value={selectedClip.color || '#ffffff'}
+                        onChange={(e) => handleUpdate({ color: e.target.value })}
+                      />
+                      <span className="text-xs font-mono text-zinc-300">{selectedClip.color || '#ffffff'}</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex flex-col gap-1 pt-1">
+                  <span className="text-[10px] text-zinc-400 uppercase font-semibold">Alinhamento</span>
+                  <div className="flex items-center gap-1 bg-zinc-900 p-1 rounded border border-zinc-800">
+                    <button 
+                      onClick={() => handleUpdate({ textAlign: 'left' })}
+                      className={`flex-1 py-1 rounded flex items-center justify-center transition-colors ${
+                        (selectedClip.textAlign || 'center') === 'left' ? 'bg-blue-600 text-white' : 'text-zinc-400 hover:text-white'
+                      }`}
+                    >
+                      <AlignLeft size={13} />
+                    </button>
+                    <button 
+                      onClick={() => handleUpdate({ textAlign: 'center' })}
+                      className={`flex-1 py-1 rounded flex items-center justify-center transition-colors ${
+                        (selectedClip.textAlign || 'center') === 'center' ? 'bg-blue-600 text-white' : 'text-zinc-400 hover:text-white'
+                      }`}
+                    >
+                      <AlignCenter size={13} />
+                    </button>
+                    <button 
+                      onClick={() => handleUpdate({ textAlign: 'right' })}
+                      className={`flex-1 py-1 rounded flex items-center justify-center transition-colors ${
+                        (selectedClip.textAlign || 'center') === 'right' ? 'bg-blue-600 text-white' : 'text-zinc-400 hover:text-white'
+                      }`}
+                    >
+                      <AlignRight size={13} />
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </PropertySection>
+          </div>
         )}
       </div>
     </div>
@@ -411,12 +826,12 @@ export function PropertiesPanel() {
 
 function PropertySection({ title, icon, children }: { title: string; icon: React.ReactNode; children: React.ReactNode }) {
   return (
-    <div className="space-y-3">
-      <div className="flex items-center gap-2 text-zinc-400 text-[11px] font-bold uppercase tracking-wider">
+    <div className="space-y-2.5">
+      <div className="flex items-center gap-2 text-zinc-300 text-xs font-bold uppercase tracking-wider">
         {icon}
-        {title}
+        <span>{title}</span>
       </div>
-      <div className="space-y-4">
+      <div>
         {children}
       </div>
     </div>
@@ -425,12 +840,12 @@ function PropertySection({ title, icon, children }: { title: string; icon: React
 
 function InputField({ label, value, onChange, step = 1 }: { label: string; value: number; onChange: (val: string) => void; step?: number }) {
   return (
-    <div className="flex flex-col gap-1">
-      <span className="text-[10px] text-zinc-500 uppercase font-bold">{label}</span>
+    <div className="flex flex-col gap-1.5">
+      <span className="text-xs text-zinc-300 uppercase font-semibold tracking-wide">{label}</span>
       <input 
         type="number" 
         step={step}
-        className="bg-zinc-800 border border-zinc-700 rounded px-2 py-1 text-sm focus:border-blue-500 outline-none w-full"
+        className="bg-zinc-900 border border-zinc-700/80 rounded-md px-2.5 py-1.5 text-sm font-medium text-zinc-100 focus:border-blue-500 outline-none w-full tabular-nums"
         value={value}
         onChange={(e) => onChange(e.target.value)}
       />
@@ -440,20 +855,21 @@ function InputField({ label, value, onChange, step = 1 }: { label: string; value
 
 function SliderField({ label, value, min, max, step, onChange }: { label: string; value: number; min: number; max: number; step: number; onChange: (val: number) => void }) {
   return (
-    <div className="flex flex-col gap-1">
-      <div className="flex items-center justify-between">
-        <span className="text-[10px] text-zinc-500 uppercase font-bold">{label}</span>
-        <span className="text-[10px] text-zinc-300">{value.toFixed(2)}</span>
+    <div className="flex flex-col gap-1.5">
+      <div className="flex items-center justify-between text-xs">
+        <span className="text-zinc-300 uppercase font-semibold tracking-wide">{label}</span>
+        <span className="text-zinc-100 font-mono font-bold tabular-nums">{value.toFixed(2)}</span>
       </div>
       <input 
         type="range" 
         min={min} 
         max={max} 
         step={step}
-        className="w-full accent-blue-500"
+        className="w-full accent-blue-500 cursor-pointer h-1.5"
         value={value}
         onChange={(e) => onChange(parseFloat(e.target.value))}
       />
     </div>
   );
 }
+

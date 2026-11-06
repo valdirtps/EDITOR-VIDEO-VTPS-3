@@ -1,95 +1,172 @@
 'use client';
 
 import React, { useState } from 'react';
+import Link from 'next/link';
 import { 
   FileVideo, 
   FolderOpen, 
   Save, 
   Download, 
-  Settings, 
   PlusCircle,
   Undo2,
-  Redo2
+  Redo2,
+  Keyboard,
+  CheckCircle2
 } from 'lucide-react';
 import { useVideoStore } from '@/store/useVideoStore';
 import { useExport } from '@/hooks/useExport';
 import { ExportModal } from './ExportModal';
+import { ProjectsModal } from './ProjectsModal';
+import { ShortcutsModal } from './ShortcutsModal';
+import { saveProject } from '@/utils/db';
 
 export function Navbar() {
-  const { project, newProject } = useVideoStore();
+  const { project, newProject, undo, redo, history, future, setProjectName } = useVideoStore();
   const { exportVideo, isExporting, progress, error } = useExport();
-  const [isModalOpen, setIsModalOpen] = useState(false);
+  const [isExportModalOpen, setIsExportModalOpen] = useState(false);
+  const [isProjectsModalOpen, setIsProjectsModalOpen] = useState(false);
+  const [isShortcutsModalOpen, setIsShortcutsModalOpen] = useState(false);
+  const [saveToast, setSaveToast] = useState(false);
 
   const handleNew = () => {
-    if (confirm('Tem certeza que deseja iniciar um novo projeto? Todas as alterações não salvas serão perdidas.')) {
+    if (confirm('Iniciar um novo projeto? Todas as alterações não salvas serão perdidas.')) {
       newProject();
     }
   };
 
+  const handleSave = async () => {
+    try {
+      await saveProject(project);
+      setSaveToast(true);
+      setTimeout(() => setSaveToast(false), 2500);
+    } catch (e) {
+      console.error('Save error:', e);
+    }
+  };
+
   const handleExport = async () => {
-    setIsModalOpen(true);
+    setIsExportModalOpen(true);
     await exportVideo();
   };
 
   return (
-    <nav className="h-14 border-b border-zinc-800 bg-zinc-900 flex items-center justify-between px-4 z-50">
+    <header className="h-14 border-b border-zinc-800 bg-zinc-900/90 backdrop-blur-md flex items-center justify-between px-4 z-50 gap-6 select-none shrink-0">
       <ExportModal 
-        isOpen={isModalOpen} 
-        onClose={() => !isExporting && setIsModalOpen(false)}
+        isOpen={isExportModalOpen} 
+        onClose={() => !isExporting && setIsExportModalOpen(false)}
         isExporting={isExporting}
         progress={progress}
         error={error}
       />
+
+      <ProjectsModal 
+        isOpen={isProjectsModalOpen} 
+        onClose={() => setIsProjectsModalOpen(false)} 
+      />
+
+      <ShortcutsModal 
+        isOpen={isShortcutsModalOpen} 
+        onClose={() => setIsShortcutsModalOpen(false)} 
+      />
       
-      <div className="flex items-center gap-4">
-        <div className="flex items-center gap-2 font-bold text-lg text-white mr-4">
-          <FileVideo className="text-blue-500" />
-          <span>VideoEditor Pro</span>
-        </div>
-        
-        <div className="flex items-center gap-1">
-          <NavButton icon={<PlusCircle size={18} />} label="Novo" onClick={handleNew} />
-          <NavButton icon={<FolderOpen size={18} />} label="Abrir" />
-          <NavButton icon={<Save size={18} />} label="Salvar" />
-        </div>
-        
-        <div className="h-6 w-px bg-zinc-800 mx-2" />
-        
-        <div className="flex items-center gap-1">
-          <NavButton icon={<Undo2 size={18} />} label="" />
-          <NavButton icon={<Redo2 size={18} />} label="" />
+      {/* Zone 1: Wordmark */}
+      <div className="flex items-center gap-3">
+        <Link href="/" className="flex items-center gap-2 font-bold text-base tracking-tight text-white whitespace-nowrap shrink-0 group">
+          <div className="w-8 h-8 rounded-lg bg-blue-600 flex items-center justify-center text-white shadow-md shadow-blue-600/30">
+            <FileVideo size={18} />
+          </div>
+          <span>Remix Editor</span>
+        </Link>
+
+        {/* Project Name Editable Input */}
+        <div className="hidden lg:flex items-center ml-2 border border-zinc-800 rounded-md px-3 py-1.5 bg-zinc-950/60 focus-within:border-blue-500/80 transition-colors">
+          <input 
+            type="text"
+            value={project.name}
+            onChange={(e) => setProjectName(e.target.value)}
+            className="bg-transparent text-sm font-semibold text-zinc-100 outline-none w-48 truncate placeholder-zinc-400"
+            placeholder="Nome do projeto..."
+          />
         </div>
       </div>
 
-      <div className="flex-1 flex justify-center">
-        <div className="px-3 py-1 bg-zinc-800 rounded-md text-sm font-medium border border-zinc-700">
-          {project.name}
-        </div>
-      </div>
+      {/* Zone 2: Navigation & Workflow Controls */}
+      <nav className="flex items-center gap-2 text-sm font-medium text-zinc-200">
+        <button 
+          onClick={handleNew}
+          className="flex items-center gap-1.5 px-3 py-1.5 hover:bg-zinc-800 rounded-md transition-colors whitespace-nowrap shrink-0"
+        >
+          <PlusCircle size={16} className="text-zinc-400" />
+          <span>Novo</span>
+        </button>
 
-      <div className="flex items-center gap-2">
-        <NavButton icon={<Settings size={18} />} label="Configurações" />
+        <button 
+          onClick={() => setIsProjectsModalOpen(true)}
+          className="flex items-center gap-1.5 px-3 py-1.5 hover:bg-zinc-800 rounded-md transition-colors whitespace-nowrap shrink-0"
+        >
+          <FolderOpen size={16} className="text-zinc-400" />
+          <span>Abrir</span>
+        </button>
+
+        <button 
+          onClick={handleSave}
+          className="flex items-center gap-1.5 px-3 py-1.5 hover:bg-zinc-800 rounded-md transition-colors whitespace-nowrap shrink-0 relative"
+        >
+          <Save size={16} className="text-zinc-400" />
+          <span>Salvar</span>
+          {saveToast && (
+            <span className="absolute -bottom-8 left-1/2 -translate-x-1/2 bg-emerald-600 text-white text-xs font-bold px-2.5 py-0.5 rounded shadow-lg whitespace-nowrap flex items-center gap-1">
+              <CheckCircle2 size={12} /> Salvo!
+            </span>
+          )}
+        </button>
+
+        <div className="h-4 w-px bg-zinc-800 mx-1 hidden sm:block" />
+
+        {/* Undo / Redo */}
+        <div className="flex items-center gap-1">
+          <button 
+            onClick={undo}
+            disabled={history.length === 0}
+            className="p-2 hover:bg-zinc-800 rounded-md text-zinc-400 hover:text-white disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
+            title="Desfazer (Ctrl+Z)"
+          >
+            <Undo2 size={16} />
+          </button>
+          <button 
+            onClick={redo}
+            disabled={future.length === 0}
+            className="p-2 hover:bg-zinc-800 rounded-md text-zinc-400 hover:text-white disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
+            title="Refazer (Ctrl+Y)"
+          >
+            <Redo2 size={16} />
+          </button>
+        </div>
+
+        <div className="h-4 w-px bg-zinc-800 mx-1 hidden md:block" />
+
+        <button 
+          onClick={() => setIsShortcutsModalOpen(true)}
+          className="hidden md:flex items-center gap-1.5 px-3 py-1.5 hover:bg-zinc-800 rounded-md transition-colors whitespace-nowrap shrink-0 text-zinc-300 hover:text-white"
+          title="Ver atalhos de teclado"
+        >
+          <Keyboard size={16} />
+          <span>Atalhos</span>
+        </button>
+      </nav>
+
+      {/* Zone 3: Primary Action */}
+      <div className="flex items-center gap-3 shrink-0">
         <button 
           onClick={handleExport}
-          className="flex items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white px-4 py-1.5 rounded-md text-sm font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
           disabled={isExporting}
+          className="flex items-center gap-2 bg-blue-600 hover:bg-blue-500 text-white px-4 py-2 rounded-lg text-sm font-bold transition-all shadow-md shadow-blue-600/20 disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap shrink-0 cursor-pointer"
         >
-          <Download size={18} />
-          <span>Exportar</span>
+          <Download size={16} />
+          <span>Exportar Vídeo</span>
         </button>
       </div>
-    </nav>
-  );
-}
 
-function NavButton({ icon, label, onClick }: { icon: React.ReactNode; label: string; onClick?: () => void }) {
-  return (
-    <button 
-      onClick={onClick}
-      className="flex items-center gap-1.5 px-3 py-1.5 hover:bg-zinc-800 rounded-md text-zinc-300 hover:text-white transition-colors text-sm font-medium"
-    >
-      {icon}
-      {label && <span>{label}</span>}
-    </button>
+    </header>
   );
 }
