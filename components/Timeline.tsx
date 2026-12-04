@@ -56,8 +56,28 @@ export function Timeline() {
   } = useVideoStore();
 
   const scrollRef = useRef<HTMLDivElement>(null);
+  const trackHeadersRef = useRef<HTMLDivElement>(null);
+  const isSyncingScrollRef = useRef(false);
   const [hoverRulerTime, setHoverRulerTime] = useState<number | null>(null);
   const [hoverRulerX, setHoverRulerX] = useState<number | null>(null);
+
+  const syncScrollFromHeaders = () => {
+    if (isSyncingScrollRef.current || !trackHeadersRef.current || !scrollRef.current) return;
+    isSyncingScrollRef.current = true;
+    scrollRef.current.scrollTop = trackHeadersRef.current.scrollTop;
+    requestAnimationFrame(() => {
+      isSyncingScrollRef.current = false;
+    });
+  };
+
+  const syncScrollFromTimeline = () => {
+    if (isSyncingScrollRef.current || !trackHeadersRef.current || !scrollRef.current) return;
+    isSyncingScrollRef.current = true;
+    trackHeadersRef.current.scrollTop = scrollRef.current.scrollTop;
+    requestAnimationFrame(() => {
+      isSyncingScrollRef.current = false;
+    });
+  };
 
   // Keyboard Shortcuts for professional editing feel
   useEffect(() => {
@@ -143,20 +163,37 @@ export function Timeline() {
     const x = e.clientX - rect.left + (scrollRef.current?.scrollLeft || 0);
     const dropStartTime = Math.max(0, x / pixelsPerSecond);
 
-    let currentStartTime = dropStartTime;
+    const droppedTrack = project.tracks.find(t => t.id === trackId);
+    const defaultVideoTrack = (droppedTrack && droppedTrack.type !== 'audio')
+      ? droppedTrack
+      : (project.tracks.find(t => t.type === 'video') || project.tracks[0]);
+    const defaultAudioTrack = (droppedTrack && droppedTrack.type === 'audio')
+      ? droppedTrack
+      : (project.tracks.find(t => t.type === 'audio') || project.tracks[project.tracks.length - 1]);
+
+    let currentVisualTime = dropStartTime;
+    let currentAudioTime = dropStartTime;
 
     assetsToDrop.forEach((asset) => {
       const clipDuration = asset.duration || 5;
+      const isAudio = asset.type === 'audio';
+      const targetTrackId = allAssets
+        ? (isAudio ? defaultAudioTrack.id : defaultVideoTrack.id)
+        : trackId;
+      const startTime = allAssets
+        ? (isAudio ? currentAudioTime : currentVisualTime)
+        : currentVisualTime;
+
       const id = crypto.randomUUID();
       const newClip: VideoClip = {
         id,
         assetId: asset.id,
         type: asset.type,
-        startTime: currentStartTime,
+        startTime,
         duration: clipDuration,
         offset: 0,
-        trackId,
-        zIndex: 1,
+        trackId: targetTrackId,
+        zIndex: isAudio ? 0 : 1,
         x: 0,
         y: 0,
         width: project.width,
@@ -176,7 +213,11 @@ export function Timeline() {
       };
       
       addClip(newClip);
-      currentStartTime += clipDuration;
+      if (allAssets && isAudio) {
+        currentAudioTime += clipDuration;
+      } else {
+        currentVisualTime += clipDuration;
+      }
     });
   };
 
@@ -365,12 +406,16 @@ export function Timeline() {
       <div className="flex-1 flex overflow-hidden">
         {/* Track Headers Panel */}
         <div className="w-56 flex flex-col bg-zinc-900 border-r border-zinc-800 z-20 shadow-lg shrink-0">
-          <div className="h-8 border-b border-zinc-800 flex items-center justify-between px-3 text-xs text-zinc-300 font-bold uppercase tracking-wider bg-zinc-950/60">
+          <div className="h-8 shrink-0 border-b border-zinc-800 flex items-center justify-between px-3 text-xs text-zinc-300 font-bold uppercase tracking-wider bg-zinc-950/60">
             <span>Trilhas</span>
             <span className="font-mono text-zinc-400 font-medium">{project.tracks.length}</span>
           </div>
 
-          <div className="flex-1 overflow-y-auto">
+          <div
+            ref={trackHeadersRef}
+            onScroll={syncScrollFromHeaders}
+            className="flex-1 overflow-y-auto timeline-scrollbar py-1"
+          >
             {project.tracks.map((track) => (
               <TrackHeader key={track.id} track={track} />
             ))}
@@ -380,6 +425,7 @@ export function Timeline() {
         {/* Timeline Tracks Area */}
         <div 
           ref={scrollRef}
+          onScroll={syncScrollFromTimeline}
           className="flex-1 overflow-x-auto overflow-y-auto relative bg-zinc-950 timeline-scrollbar"
           onClick={handleTimelineClick}
           data-bg="true"

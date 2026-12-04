@@ -77,7 +77,7 @@ export default function VideoEditorPage() {
             </div>
             
             {/* Right Sidebar: Properties & Effects */}
-            <aside className="w-80 border-l border-zinc-800 bg-zinc-900 overflow-y-auto shrink-0 z-10">
+            <aside className="w-80 border-l border-zinc-800 bg-zinc-900 flex flex-col overflow-hidden shrink-0 z-10">
               <PropertiesPanel />
             </aside>
           </div>

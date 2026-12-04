@@ -20,6 +20,20 @@ export interface ClipEffect {
 
 export type TransitionType = 'none' | 'crossfade' | 'fade-to-black' | 'fade-to-white' | 'wipe-left' | 'wipe-right' | 'wipe-up' | 'wipe-down' | 'zoom' | 'funnel' | 'puzzle' | 'star';
 
+export const RANDOMIZABLE_TRANSITIONS: Exclude<TransitionType, 'none'>[] = [
+  'crossfade',
+  'fade-to-black',
+  'fade-to-white',
+  'wipe-left',
+  'wipe-right',
+  'wipe-up',
+  'wipe-down',
+  'zoom',
+  'funnel',
+  'puzzle',
+  'star',
+];
+
 export interface TransitionEffect {
   type: TransitionType;
   duration: number; // in seconds

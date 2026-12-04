@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { Project, VideoClip, Track, MediaAsset, AspectRatioPreset } from '../types/video';
+import { Project, VideoClip, Track, MediaAsset, AspectRatioPreset, RANDOMIZABLE_TRANSITIONS, TransitionType } from '../types/video';
 
 export type PerformanceMode = 'quality' | 'balanced' | 'economy';
 
@@ -35,6 +35,7 @@ interface VideoState {
   duplicateClip: (clipId: string) => void;
   trimClip: (id: string, newStartTime: number, newDuration: number, newOffset: number) => void;
   applyTransitionToAll: (transition: { in?: any, out?: any }) => void;
+  applyRandomTransitions: (options?: { target?: 'in' | 'out' | 'both'; duration?: number }) => void;
   insertAllAssets: (targetTrackId?: string) => void;
   
   setSelectedClip: (id: string | null) => void;
@@ -328,6 +329,55 @@ export const useVideoStore = create<VideoState>((set, get) => ({
           ...(transition.in !== undefined ? { transitionIn: transition.in } : {}),
           ...(transition.out !== undefined ? { transitionOut: transition.out } : {})
         })),
+        lastModified: Date.now()
+      }
+    }));
+  },
+
+  applyRandomTransitions: (options) => {
+    const current = get().project;
+    if (current.clips.length === 0) return;
+
+    const target = options?.target ?? 'out';
+    const duration = options?.duration ?? 0.8;
+    const hasVisualClips = current.clips.some(c => c.type !== 'audio');
+
+    const pickRandom = (exclude?: TransitionType) => {
+      const pool = RANDOMIZABLE_TRANSITIONS.filter(t => t !== exclude);
+      return pool[Math.floor(Math.random() * pool.length)];
+    };
+
+    let lastIn: TransitionType | undefined;
+    let lastOut: TransitionType | undefined;
+
+    const updatedClips = current.clips.map(c => {
+      if (hasVisualClips && c.type === 'audio') {
+        return c;
+      }
+
+      const nextClip = { ...c };
+      const maxDur = Math.max(0.2, Math.min(duration, c.duration * 0.4));
+
+      if (target === 'in' || target === 'both') {
+        const chosenIn = pickRandom(lastIn);
+        lastIn = chosenIn;
+        nextClip.transitionIn = { type: chosenIn, duration: maxDur };
+      }
+      if (target === 'out' || target === 'both') {
+        const chosenOut = pickRandom(lastOut);
+        lastOut = chosenOut;
+        nextClip.transitionOut = { type: chosenOut, duration: maxDur };
+      }
+
+      return nextClip;
+    });
+
+    set((state) => ({
+      history: [...state.history.slice(-MAX_HISTORY), current],
+      future: [],
+      project: {
+        ...state.project,
+        clips: updatedClips,
         lastModified: Date.now()
       }
     }));

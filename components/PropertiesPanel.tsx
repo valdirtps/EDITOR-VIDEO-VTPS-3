@@ -19,12 +19,13 @@ import {
   AlignCenter, 
   AlignRight, 
   Maximize2, 
-  Trash2 
+  Trash2,
+  Shuffle
 } from 'lucide-react';
 import { useVideoStore, PerformanceMode } from '@/store/useVideoStore';
-import { TransitionType, AspectRatioPreset } from '@/types/video';
+import { TransitionType, AspectRatioPreset, RANDOMIZABLE_TRANSITIONS } from '@/types/video';
 
-function TransitionPreviewMini({ type }: { type: TransitionType }) {
+function TransitionPreviewMini({ type }: { type: TransitionType | 'random' }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {
@@ -38,7 +39,14 @@ function TransitionPreviewMini({ type }: { type: TransitionType }) {
     const duration = 2200;
 
     const render = (now: number) => {
-      const elapsed = (now - startTime) % duration;
+      const elapsedTotal = now - startTime;
+      const cycleIndex = Math.floor(elapsedTotal / duration);
+      const activeType: TransitionType =
+        type === 'random'
+          ? RANDOMIZABLE_TRANSITIONS[cycleIndex % RANDOMIZABLE_TRANSITIONS.length]
+          : type;
+
+      const elapsed = elapsedTotal % duration;
       const progress = Math.min(1, Math.max(0, elapsed / 1700));
 
       const w = canvas.width;
@@ -60,40 +68,40 @@ function TransitionPreviewMini({ type }: { type: TransitionType }) {
 
       // Clip and draw Scene B (Emerald)
       ctx.save();
-      if (type === 'crossfade') {
+      if (activeType === 'crossfade') {
         ctx.globalAlpha = progress;
-      } else if (type === 'fade-to-black') {
+      } else if (activeType === 'fade-to-black') {
         ctx.globalAlpha = progress < 0.5 ? 0 : (progress - 0.5) * 2;
-      } else if (type === 'fade-to-white') {
+      } else if (activeType === 'fade-to-white') {
         ctx.globalAlpha = progress < 0.5 ? 0 : (progress - 0.5) * 2;
-      } else if (type === 'wipe-left') {
+      } else if (activeType === 'wipe-left') {
         ctx.beginPath();
         ctx.rect(0, 0, w * progress, h);
         ctx.clip();
-      } else if (type === 'wipe-right') {
+      } else if (activeType === 'wipe-right') {
         ctx.beginPath();
         ctx.rect(w * (1 - progress), 0, w * progress, h);
         ctx.clip();
-      } else if (type === 'wipe-up') {
+      } else if (activeType === 'wipe-up') {
         ctx.beginPath();
         ctx.rect(0, 0, w, h * progress);
         ctx.clip();
-      } else if (type === 'wipe-down') {
+      } else if (activeType === 'wipe-down') {
         ctx.beginPath();
         ctx.rect(0, h * (1 - progress), w, h * progress);
         ctx.clip();
-      } else if (type === 'zoom') {
+      } else if (activeType === 'zoom') {
         ctx.beginPath();
         const rw = w * progress;
         const rh = h * progress;
         ctx.rect((w - rw) / 2, (h - rh) / 2, rw, rh);
         ctx.clip();
-      } else if (type === 'funnel') {
+      } else if (activeType === 'funnel') {
         ctx.beginPath();
         const maxR = Math.hypot(w, h) / 1.7;
         ctx.arc(w / 2, h / 2, maxR * progress, 0, Math.PI * 2);
         ctx.clip();
-      } else if (type === 'star') {
+      } else if (activeType === 'star') {
         ctx.beginPath();
         const cx = w / 2;
         const cy = h / 2;
@@ -116,7 +124,7 @@ function TransitionPreviewMini({ type }: { type: TransitionType }) {
         ctx.lineTo(cx, cy - outerRadius);
         ctx.closePath();
         ctx.clip();
-      } else if (type === 'puzzle') {
+      } else if (activeType === 'puzzle') {
         ctx.beginPath();
         const cols = 5;
         const rows = 3;
@@ -157,7 +165,7 @@ function TransitionPreviewMini({ type }: { type: TransitionType }) {
   return (
     <div className="mt-2.5 p-2 bg-zinc-950/80 rounded-lg border border-zinc-800 flex flex-col items-center gap-1.5">
       <div className="text-[11px] font-mono text-zinc-300 font-bold uppercase tracking-wider flex items-center justify-between w-full">
-        <span>Prévia da Transição</span>
+        <span>{type === 'random' ? 'Prévia Aleatória' : 'Prévia da Transição'}</span>
         <span className="text-blue-400 font-bold text-[10px] bg-blue-950/80 px-1.5 py-0.5 rounded border border-blue-800/60">Ao Vivo</span>
       </div>
       <div className="relative w-full aspect-video rounded overflow-hidden border border-zinc-700/80 bg-black shadow-inner">
@@ -174,7 +182,8 @@ export function PropertiesPanel() {
     updateClip, 
     removeClip,
     setCurrentTime, 
-    applyTransitionToAll, 
+    applyTransitionToAll,
+    applyRandomTransitions,
     setIsPlaying,
     performanceMode,
     setPerformanceMode,
@@ -182,7 +191,7 @@ export function PropertiesPanel() {
   } = useVideoStore();
 
   const selectedClip = project.clips.find(c => c.id === selectedClipId);
-  const [globalTransOut, setGlobalTransOut] = useState<TransitionType>('crossfade');
+  const [globalTransOut, setGlobalTransOut] = useState<TransitionType | 'random'>('crossfade');
   const [activeTab, setActiveTab] = useState<'transform' | 'transitions' | 'media' | 'color' | 'text'>('transform');
 
   const triggerPreview = (time: number) => {
@@ -195,8 +204,8 @@ export function PropertiesPanel() {
 
   if (!selectedClip) {
     return (
-      <div className="flex flex-col h-full bg-zinc-900 border-l border-zinc-800 select-none overflow-y-auto">
-        <div className="p-3.5 border-b border-zinc-800 flex items-center justify-between bg-zinc-950/40">
+      <div className="flex flex-col h-full bg-zinc-900 select-none overflow-y-auto timeline-scrollbar">
+        <div className="p-3.5 border-b border-zinc-800 flex items-center justify-between bg-zinc-950/90 backdrop-blur-sm sticky top-0 z-20">
           <div className="flex items-center gap-2">
             <Settings size={18} className="text-blue-500" />
             <h2 className="text-sm font-bold text-white tracking-wide uppercase">Configurações do Projeto</h2>
@@ -295,9 +304,10 @@ export function PropertiesPanel() {
                 <select 
                   className="w-full bg-zinc-900 border border-zinc-700/80 rounded-md p-2 text-sm text-zinc-200 focus:outline-none focus:border-blue-500 font-medium"
                   value={globalTransOut}
-                  onChange={(e) => setGlobalTransOut(e.target.value as TransitionType)}
+                  onChange={(e) => setGlobalTransOut(e.target.value as TransitionType | 'random')}
                 >
                   <option value="none">Nenhuma</option>
+                  <option value="random">Aleatória (Variada por Clipe)</option>
                   <option value="crossfade">Crossfade (Dissolução Suave)</option>
                   <option value="fade-to-black">Fade para Preto (Esmaecer)</option>
                   <option value="fade-to-white">Fade para Branco (Clarão)</option>
@@ -316,14 +326,27 @@ export function PropertiesPanel() {
 
               <button 
                 onClick={() => {
-                  const outEffect = globalTransOut === 'none' ? undefined : { type: globalTransOut, duration: 0.8 };
-                  applyTransitionToAll({ out: outEffect });
+                  if (globalTransOut === 'random') {
+                    applyRandomTransitions({ target: 'both', duration: 0.8 });
+                  } else {
+                    const outEffect = globalTransOut === 'none' ? undefined : { type: globalTransOut, duration: 0.8 };
+                    applyTransitionToAll({ out: outEffect });
+                  }
                 }}
                 disabled={project.clips.length === 0}
                 className="w-full bg-blue-600 hover:bg-blue-500 disabled:bg-zinc-800 disabled:text-zinc-600 text-white text-xs font-bold py-2 rounded-md transition-colors flex items-center justify-center gap-2 shadow-sm cursor-pointer"
               >
                 <ArrowLeftRight size={13} />
                 <span>Aplicar a Todos os Clipes</span>
+              </button>
+
+              <button 
+                onClick={() => applyRandomTransitions({ target: 'both', duration: 0.8 })}
+                disabled={project.clips.length === 0}
+                className="w-full bg-indigo-600/25 hover:bg-indigo-600/40 disabled:bg-zinc-800 disabled:text-zinc-600 text-indigo-200 hover:text-white text-xs font-bold py-2 rounded-md transition-colors flex items-center justify-center gap-2 border border-indigo-500/40 cursor-pointer"
+              >
+                <Shuffle size={13} />
+                <span>Inserir Transições Aleatórias</span>
               </button>
             </div>
           </PropertySection>
@@ -365,9 +388,9 @@ export function PropertiesPanel() {
   };
 
   return (
-    <div className="flex flex-col h-full bg-zinc-900 border-l border-zinc-800 select-none overflow-y-auto">
+    <div className="flex flex-col h-full bg-zinc-900 select-none overflow-y-auto timeline-scrollbar">
       {/* Header with Clip Info & Quick Actions */}
-      <div className="p-3 border-b border-zinc-800 bg-zinc-950/50 sticky top-0 z-20 flex items-center justify-between">
+      <div className="p-3 border-b border-zinc-800 bg-zinc-950/90 backdrop-blur-sm sticky top-0 z-20 flex items-center justify-between">
         <div className="flex items-center gap-2 min-w-0">
           <div className="w-2 h-2 rounded-full bg-blue-500 shrink-0" />
           <div className="min-w-0">
@@ -513,24 +536,32 @@ export function PropertiesPanel() {
             <PropertySection title="Transição de Saída (Fim)" icon={<ArrowLeftRight size={13} />}>
               <div className="space-y-3 bg-zinc-950/60 p-3 rounded-lg border border-zinc-800/80">
                 <div className="flex items-center justify-between">
-                  <span className="text-[10px] text-zinc-400 uppercase font-semibold">Efeito</span>
+                  <span className="text-xs text-zinc-300 font-semibold">Efeito</span>
                   {selectedClip.transitionOut && selectedClip.transitionOut.type !== 'none' && (
                     <button 
                       onClick={() => triggerPreview(selectedClip.startTime + selectedClip.duration - (selectedClip.transitionOut?.duration || 1) - 0.4)}
-                      className="flex items-center gap-1 text-[10px] text-blue-400 hover:text-blue-300 font-semibold"
+                      className="flex items-center gap-1 text-xs text-blue-400 hover:text-blue-300 font-semibold"
                     >
-                      <Play size={10} fill="currentColor" />
+                      <Play size={11} fill="currentColor" />
                       <span>Prévia</span>
                     </button>
                   )}
                 </div>
 
                 <select 
-                  className="w-full bg-zinc-900 border border-zinc-700/80 rounded-md p-1.5 text-xs text-zinc-200 outline-none focus:border-blue-500"
+                  className="w-full bg-zinc-900 border border-zinc-700/80 rounded-md p-2 text-sm text-zinc-200 outline-none focus:border-blue-500 font-medium"
                   value={selectedClip.transitionOut?.type || 'none'}
                   onChange={(e) => {
-                    const type = e.target.value as TransitionType;
+                    const val = e.target.value;
                     const duration = selectedClip.transitionOut?.duration || 0.8;
+                    if (val === 'random') {
+                      const pool = RANDOMIZABLE_TRANSITIONS.filter(t => t !== selectedClip.transitionOut?.type);
+                      const chosen = pool[Math.floor(Math.random() * pool.length)];
+                      handleUpdate({ transitionOut: { type: chosen, duration } });
+                      triggerPreview(selectedClip.startTime + selectedClip.duration - duration - 0.4);
+                      return;
+                    }
+                    const type = val as TransitionType;
                     handleUpdate({ 
                       transitionOut: type === 'none' ? undefined : { type, duration } 
                     });
@@ -540,6 +571,7 @@ export function PropertiesPanel() {
                   }}
                 >
                   <option value="none">Nenhuma</option>
+                  <option value="random">Aleatória (Sortear Efeito)</option>
                   <option value="crossfade">Crossfade (Dissolução Suave)</option>
                   <option value="fade-to-black">Fade para Preto (Esmaecer)</option>
                   <option value="fade-to-white">Fade para Branco (Clarão)</option>
@@ -577,6 +609,14 @@ export function PropertiesPanel() {
                   <ArrowLeftRight size={12} />
                   <span>Aplicar esta saída a todos</span>
                 </button>
+
+                <button 
+                  onClick={() => applyRandomTransitions({ target: 'both', duration: 0.8 })}
+                  className="w-full py-2 bg-indigo-600/25 hover:bg-indigo-600/40 rounded text-xs font-bold text-indigo-200 hover:text-white transition-colors border border-indigo-500/40 flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <Shuffle size={12} />
+                  <span>Inserir Transições Aleatórias em Todos</span>
+                </button>
               </div>
             </PropertySection>
 
@@ -600,8 +640,16 @@ export function PropertiesPanel() {
                   className="w-full bg-zinc-900 border border-zinc-700/80 rounded-md p-2 text-sm text-zinc-200 outline-none focus:border-blue-500 font-medium"
                   value={selectedClip.transitionIn?.type || 'none'}
                   onChange={(e) => {
-                    const type = e.target.value as TransitionType;
+                    const val = e.target.value;
                     const duration = selectedClip.transitionIn?.duration || 0.8;
+                    if (val === 'random') {
+                      const pool = RANDOMIZABLE_TRANSITIONS.filter(t => t !== selectedClip.transitionIn?.type);
+                      const chosen = pool[Math.floor(Math.random() * pool.length)];
+                      handleUpdate({ transitionIn: { type: chosen, duration } });
+                      triggerPreview(selectedClip.startTime);
+                      return;
+                    }
+                    const type = val as TransitionType;
                     handleUpdate({ 
                       transitionIn: type === 'none' ? undefined : { type, duration } 
                     });
@@ -611,6 +659,7 @@ export function PropertiesPanel() {
                   }}
                 >
                   <option value="none">Nenhuma</option>
+                  <option value="random">Aleatória (Sortear Efeito)</option>
                   <option value="crossfade">Crossfade (Dissolução Suave)</option>
                   <option value="fade-to-black">Fade a partir de Preto</option>
                   <option value="fade-to-white">Fade a partir de Branco</option>

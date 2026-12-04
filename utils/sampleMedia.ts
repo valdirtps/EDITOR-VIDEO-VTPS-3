@@ -170,11 +170,115 @@ export async function generateSyntheticVideo(theme: 'neon' | 'sunset' | 'matrix'
   canvas.height = 360;
   const ctx = canvas.getContext('2d')!;
 
-  const stream = canvas.captureStream(30);
+  const drawFrame = (frame: number, fps: number) => {
+    const t = frame / fps;
+
+    // Draw frame based on theme
+    ctx.fillStyle = '#09090b';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    if (theme === 'neon') {
+      // Glowing animated grid & horizon sun
+      const gradient = ctx.createLinearGradient(0, 0, 0, canvas.height);
+      gradient.addColorStop(0, '#0f172a');
+      gradient.addColorStop(0.6, '#3b0764');
+      gradient.addColorStop(1, '#020617');
+      ctx.fillStyle = gradient;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      // Synth Sun
+      const sunY = 160 + Math.sin(t * 1.5) * 10;
+      const sunGrad = ctx.createRadialGradient(320, sunY, 10, 320, sunY, 80);
+      sunGrad.addColorStop(0, '#f43f5e');
+      sunGrad.addColorStop(0.8, '#ec4899');
+      sunGrad.addColorStop(1, 'transparent');
+      ctx.fillStyle = sunGrad;
+      ctx.beginPath();
+      ctx.arc(320, sunY, 70, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Perspective grid lines
+      ctx.strokeStyle = '#06b6d4';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      for (let x = -200; x <= 840; x += 60) {
+        ctx.moveTo(320, 200);
+        ctx.lineTo(x + (x - 320) * 1.2, 360);
+      }
+      for (let y = 200; y < 360; y += 20) {
+        const py = y + ((frame * 2) % 20);
+        if (py < 360) {
+          ctx.moveTo(0, py);
+          ctx.lineTo(640, py);
+        }
+      }
+      ctx.stroke();
+
+      // Label
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 24px monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText('NEON HORIZON', 320, 70);
+    } else if (theme === 'sunset') {
+      // Warm cinematic gradient
+      const bg = ctx.createLinearGradient(0, 0, canvas.width, canvas.height);
+      const shift = Math.sin(t * 1.2) * 0.2;
+      bg.addColorStop(0, `rgb(${Math.round(240 + shift * 10)}, ${Math.round(110 + shift * 20)}, 60)`);
+      bg.addColorStop(0.5, '#7c2d12');
+      bg.addColorStop(1, '#1e1b4b');
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      // Rolling wave hills
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+      ctx.beginPath();
+      ctx.moveTo(0, 360);
+      for (let x = 0; x <= 640; x += 10) {
+        const y = 240 + Math.sin(x * 0.015 + t * 2) * 25 + Math.cos(x * 0.03 - t) * 15;
+        ctx.lineTo(x, y);
+      }
+      ctx.lineTo(640, 360);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 22px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('GOLDEN HOUR SCENE', 320, 80);
+    } else {
+      // Digital cyber wave
+      ctx.fillStyle = '#030712';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      for (let i = 0; i < 40; i++) {
+        const x = (i * 16 + frame * 3) % 640;
+        const h = 40 + Math.sin(i * 0.4 + t * 4) * 35;
+        ctx.fillStyle = i % 2 === 0 ? '#3b82f6' : '#10b981';
+        ctx.fillRect(x, 180 - h / 2, 8, h);
+      }
+
+      ctx.fillStyle = '#e2e8f0';
+      ctx.font = 'bold 20px monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText('DIGITAL FREQUENCY', 320, 80);
+    }
+  };
+
+  const fps = 30;
+  // Render initial frame before starting capture
+  drawFrame(0, fps);
+
+  const mimeCandidates = [
+    'video/webm;codecs=vp9',
+    'video/webm;codecs=vp8',
+    'video/webm',
+    'video/mp4',
+  ];
+  const selectedMime = mimeCandidates.find((m) => MediaRecorder.isTypeSupported(m)) || 'video/webm';
+
+  const stream = canvas.captureStream(fps);
   const mediaRecorder = new MediaRecorder(stream, {
-    mimeType: MediaRecorder.isTypeSupported('video/webm;codecs=vp9')
-      ? 'video/webm;codecs=vp9'
-      : 'video/webm',
+    mimeType: selectedMime,
     videoBitsPerSecond: 2500000,
   });
 
@@ -185,112 +289,24 @@ export async function generateSyntheticVideo(theme: 'neon' | 'sunset' | 'matrix'
 
   return new Promise((resolve) => {
     mediaRecorder.onstop = () => {
-      resolve(new Blob(chunks, { type: 'video/mp4' }));
+      const outputType = mediaRecorder.mimeType || selectedMime;
+      resolve(new Blob(chunks, { type: outputType }));
     };
 
-    mediaRecorder.start();
+    mediaRecorder.start(100);
 
-    const fps = 30;
     const totalFrames = fps * 4; // 4 seconds video clip
     let frame = 0;
 
     const interval = setInterval(() => {
       frame++;
-      const t = frame / fps;
-
-      // Draw frame based on theme
-      ctx.fillStyle = '#09090b';
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-      if (theme === 'neon') {
-        // Glowing animated grid & horizon sun
-        const gradient = ctx.createLinearGradient(0, 0, 0, canvas.height);
-        gradient.addColorStop(0, '#0f172a');
-        gradient.addColorStop(0.6, '#3b0764');
-        gradient.addColorStop(1, '#020617');
-        ctx.fillStyle = gradient;
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-        // Synth Sun
-        const sunY = 160 + Math.sin(t * 1.5) * 10;
-        const sunGrad = ctx.createRadialGradient(320, sunY, 10, 320, sunY, 80);
-        sunGrad.addColorStop(0, '#f43f5e');
-        sunGrad.addColorStop(0.8, '#ec4899');
-        sunGrad.addColorStop(1, 'transparent');
-        ctx.fillStyle = sunGrad;
-        ctx.beginPath();
-        ctx.arc(320, sunY, 70, 0, Math.PI * 2);
-        ctx.fill();
-
-        // Perspective grid lines
-        ctx.strokeStyle = '#06b6d4';
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        for (let x = -200; x <= 840; x += 60) {
-          ctx.moveTo(320, 200);
-          ctx.lineTo(x + (x - 320) * 1.2, 360);
-        }
-        for (let y = 200; y < 360; y += 20) {
-          const py = y + ((frame * 2) % 20);
-          if (py < 360) {
-            ctx.moveTo(0, py);
-            ctx.lineTo(640, py);
-          }
-        }
-        ctx.stroke();
-
-        // Label
-        ctx.fillStyle = '#ffffff';
-        ctx.font = 'bold 24px monospace';
-        ctx.textAlign = 'center';
-        ctx.fillText('NEON HORIZON', 320, 70);
-      } else if (theme === 'sunset') {
-        // Warm cinematic gradient
-        const bg = ctx.createLinearGradient(0, 0, canvas.width, canvas.height);
-        const shift = Math.sin(t * 1.2) * 0.2;
-        bg.addColorStop(0, `rgb(${Math.round(240 + shift * 10)}, ${Math.round(110 + shift * 20)}, 60)`);
-        bg.addColorStop(0.5, '#7c2d12');
-        bg.addColorStop(1, '#1e1b4b');
-        ctx.fillStyle = bg;
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-        // Rolling wave hills
-        ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
-        ctx.beginPath();
-        ctx.moveTo(0, 360);
-        for (let x = 0; x <= 640; x += 10) {
-          const y = 240 + Math.sin(x * 0.015 + t * 2) * 25 + Math.cos(x * 0.03 - t) * 15;
-          ctx.lineTo(x, y);
-        }
-        ctx.lineTo(640, 360);
-        ctx.closePath();
-        ctx.fill();
-
-        ctx.fillStyle = '#ffffff';
-        ctx.font = 'bold 22px sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillText('GOLDEN HOUR SCENE', 320, 80);
-      } else {
-        // Digital cyber wave
-        ctx.fillStyle = '#030712';
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-        for (let i = 0; i < 40; i++) {
-          const x = (i * 16 + frame * 3) % 640;
-          const h = 40 + Math.sin(i * 0.4 + t * 4) * 35;
-          ctx.fillStyle = i % 2 === 0 ? '#3b82f6' : '#10b981';
-          ctx.fillRect(x, 180 - h / 2, 8, h);
-        }
-
-        ctx.fillStyle = '#e2e8f0';
-        ctx.font = 'bold 20px monospace';
-        ctx.textAlign = 'center';
-        ctx.fillText('DIGITAL FREQUENCY', 320, 80);
-      }
+      drawFrame(frame, fps);
 
       if (frame >= totalFrames) {
         clearInterval(interval);
-        mediaRecorder.stop();
+        if (mediaRecorder.state !== 'inactive') {
+          mediaRecorder.stop();
+        }
       }
     }, 1000 / fps);
   });

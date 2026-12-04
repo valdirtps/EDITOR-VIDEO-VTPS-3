@@ -15,7 +15,7 @@ import {
   Volume2,
   SlidersHorizontal
 } from 'lucide-react';
-import { Stage, Layer, Rect, Image as KonvaImage, Text as KonvaText, Line } from 'react-konva';
+import { Stage, Layer, Group, Rect, Image as KonvaImage, Text as KonvaText, Line } from 'react-konva';
 import { useVideoStore } from '@/store/useVideoStore';
 import { AspectRatioPreset, VideoClip } from '@/types/video';
 
@@ -126,9 +126,18 @@ export function PreviewPanel() {
     return () => cancelAnimationFrame(requestRef);
   }, [isPlaying, project.duration, project.clips, playbackSpeed, isLooping, setCurrentTime, setIsPlaying]);
 
-  const activeClips = project.clips
-    .filter(clip => currentTime >= clip.startTime && currentTime <= clip.startTime + clip.duration)
-    .sort((a, b) => a.zIndex - b.zIndex);
+  const trackMap = new Map(project.tracks.map(t => [t.id, t]));
+  const visibleClips = project.clips
+    .filter(clip => {
+      const track = trackMap.get(clip.trackId);
+      return track ? track.visible !== false : true;
+    })
+    .sort((a, b) => {
+      const orderA = trackMap.get(a.trackId)?.order ?? 0;
+      const orderB = trackMap.get(b.trackId)?.order ?? 0;
+      if (orderA !== orderB) return orderB - orderA; // higher order (bottom track) drawn first
+      return a.zIndex - b.zIndex;
+    });
 
   const formatTime = (seconds: number) => {
     const mins = Math.floor(seconds / 60);
@@ -216,15 +225,24 @@ export function PreviewPanel() {
             <Layer>
               <Rect width={project.width} height={project.height} fill="#09090b" listening={false} />
               
-              {activeClips.map((clip) => (
-                <KonvaClip 
-                  key={clip.id} 
-                  clip={clip} 
-                  currentTime={currentTime} 
-                  isPlaying={isPlaying}
-                  playbackSpeed={playbackSpeed}
-                />
-              ))}
+              {visibleClips.map((clip) => {
+                const track = trackMap.get(clip.trackId);
+                const isActive =
+                  currentTime >= clip.startTime &&
+                  currentTime < clip.startTime + clip.duration;
+                return (
+                  <KonvaClip 
+                    key={clip.id} 
+                    clip={clip} 
+                    isActive={isActive}
+                    trackMuted={Boolean(track?.muted)}
+                    trackVolume={track?.volume ?? 1}
+                    currentTime={currentTime} 
+                    isPlaying={isPlaying}
+                    playbackSpeed={playbackSpeed}
+                  />
+                );
+              })}
 
               {/* Safe Margins and Rule of Thirds Guide Overlay */}
               {showGuides && (
@@ -413,130 +431,253 @@ export function PreviewPanel() {
 
 interface KonvaClipProps {
   clip: VideoClip;
+  isActive: boolean;
+  trackMuted: boolean;
+  trackVolume: number;
   currentTime: number;
   isPlaying: boolean;
   playbackSpeed: number;
 }
 
-function KonvaClip({ clip, currentTime, isPlaying, playbackSpeed }: KonvaClipProps) {
+function KonvaClip({
+  clip,
+  isActive,
+  trackMuted,
+  trackVolume,
+  currentTime,
+  isPlaying,
+  playbackSpeed,
+}: KonvaClipProps) {
   const { assets } = useVideoStore();
   const asset = assets.find(a => a.id === clip.assetId);
+  const assetId = asset?.id;
+  const assetUrl = asset?.url;
+  const assetType = asset?.type;
+
   const [mediaElement, setMediaElement] = useState<HTMLImageElement | HTMLVideoElement | null>(null);
   const mediaRef = useRef<HTMLVideoElement | HTMLAudioElement | null>(null);
   const imageRef = useRef<any>(null);
 
-  // Initialize and load media
+  const latestStateRef = useRef({
+    currentTime,
+    isPlaying,
+    isActive,
+    trackMuted,
+    trackVolume,
+    clipStartTime: clip.startTime,
+    clipSpeed: clip.speed,
+    clipOffset: clip.offset,
+    clipMuted: clip.muted,
+    clipVolume: clip.volume,
+    playbackSpeed,
+  });
+
   useEffect(() => {
-    if (!asset) return;
-    
+    latestStateRef.current = {
+      currentTime,
+      isPlaying,
+      isActive,
+      trackMuted,
+      trackVolume,
+      clipStartTime: clip.startTime,
+      clipSpeed: clip.speed,
+      clipOffset: clip.offset,
+      clipMuted: clip.muted,
+      clipVolume: clip.volume,
+      playbackSpeed,
+    };
+  });
+
+  // Initialize and preload media ONCE per asset (never recreate on currentTime changes!)
+  useEffect(() => {
+    if (!assetId || !assetUrl || !assetType) {
+      return;
+    }
+
     let isCancelled = false;
 
-    if (asset.type === 'image') {
+    if (assetType === 'image') {
       const img = new window.Image();
       img.crossOrigin = 'anonymous';
-      img.src = asset.url;
       img.onload = () => {
-        if (!isCancelled) setMediaElement(img);
+        if (!isCancelled) {
+          setMediaElement(img);
+          requestAnimationFrame(() => {
+            imageRef.current?.getLayer()?.batchDraw();
+          });
+        }
       };
-    } else if (asset.type === 'video' || asset.type === 'audio') {
-      const el = document.createElement(asset.type);
+      img.src = assetUrl;
+      return () => {
+        isCancelled = true;
+        setMediaElement(null);
+      };
+    }
+
+    if (assetType === 'video' || assetType === 'audio') {
+      const el = document.createElement(assetType);
       el.crossOrigin = 'anonymous';
-      el.src = asset.url;
-      el.muted = clip.muted;
-      el.volume = Math.max(0, Math.min(1, clip.volume));
+      el.preload = 'auto';
       if (el instanceof HTMLVideoElement) {
         el.playsInline = true;
       }
-      
-      const handleLoaded = () => {
+      mediaRef.current = el;
+
+      const syncOnReady = () => {
         if (isCancelled) return;
-        if (asset.type === 'video') {
+        const latest = latestStateRef.current;
+
+        if (assetType === 'video' && el.readyState >= 2) {
           setMediaElement(el as HTMLVideoElement);
         }
-        mediaRef.current = el as any;
-        
-        // Initial sync
-        const mediaTime = (currentTime - clip.startTime) * clip.speed + clip.offset;
-        el.currentTime = Math.max(0, mediaTime);
+
+        const effectiveMuted = latest.clipMuted || latest.trackMuted;
+        el.muted = effectiveMuted;
+        el.volume = Math.max(0, Math.min(1, latest.clipVolume * latest.trackVolume));
+        el.playbackRate = latest.clipSpeed * latest.playbackSpeed;
+
+        const mediaTime = Math.max(
+          0,
+          (latest.currentTime - latest.clipStartTime) * latest.clipSpeed + latest.clipOffset
+        );
+        if (Math.abs(el.currentTime - mediaTime) > 0.05) {
+          try {
+            el.currentTime = mediaTime;
+          } catch {
+            // ignore seek before metadata settles
+          }
+        }
+
+        if (latest.isPlaying && latest.isActive && el.paused) {
+          el.play().catch(() => {
+            if (assetType === 'video') {
+              el.muted = true;
+              el.play().catch(() => {});
+            }
+          });
+        }
+
+        requestAnimationFrame(() => {
+          imageRef.current?.getLayer()?.batchDraw();
+        });
       };
 
-      el.addEventListener('canplay', handleLoaded, { once: true });
+      const handleSeeked = () => {
+        if (!isCancelled) {
+          imageRef.current?.getLayer()?.batchDraw();
+        }
+      };
+
+      el.addEventListener('loadeddata', syncOnReady);
+      el.addEventListener('canplay', syncOnReady);
+      el.addEventListener('seeked', handleSeeked);
+      el.src = assetUrl;
       el.load();
 
       return () => {
         isCancelled = true;
-        el.removeEventListener('canplay', handleLoaded);
+        el.removeEventListener('loadeddata', syncOnReady);
+        el.removeEventListener('canplay', syncOnReady);
+        el.removeEventListener('seeked', handleSeeked);
         el.pause();
-        el.src = '';
+        el.removeAttribute('src');
         el.load();
+        if (mediaRef.current === el) {
+          mediaRef.current = null;
+        }
+        setMediaElement(null);
       };
     }
+  }, [assetId, assetUrl, assetType]);
 
-    return () => {
-      isCancelled = true;
-    };
-  }, [asset, clip.muted, clip.volume, clip.offset, clip.speed, clip.startTime, currentTime]);
-
-  // Sync media time and force redraw during playback
+  // Sync media time, audio levels, play/pause, and force Konva redraw during playback
   useEffect(() => {
-    if (!mediaRef.current) return;
+    const media = mediaRef.current;
+    if (!media) {
+      if (isActive && imageRef.current) {
+        imageRef.current.getLayer()?.batchDraw();
+      }
+      return;
+    }
 
-    const isWithinRange = currentTime >= clip.startTime && currentTime <= clip.startTime + clip.duration;
-    const mediaTime = (currentTime - clip.startTime) * clip.speed + clip.offset;
+    const mediaTime = Math.max(0, (currentTime - clip.startTime) * clip.speed + clip.offset);
 
-    if (isWithinRange) {
+    if (isActive) {
       let fadeFactor = 1;
       const relativeTime = currentTime - clip.startTime;
-      
+
       if (clip.fadeInDuration && clip.fadeInDuration > 0 && relativeTime < clip.fadeInDuration) {
         fadeFactor = relativeTime / clip.fadeInDuration;
-      } else if (clip.fadeOutDuration && clip.fadeOutDuration > 0 && (clip.duration - relativeTime) < clip.fadeOutDuration) {
+      } else if (
+        clip.fadeOutDuration &&
+        clip.fadeOutDuration > 0 &&
+        clip.duration - relativeTime < clip.fadeOutDuration
+      ) {
         fadeFactor = Math.max(0, (clip.duration - relativeTime) / clip.fadeOutDuration);
       }
 
-      if (mediaRef.current.muted !== clip.muted) mediaRef.current.muted = clip.muted;
-      const clampedVolume = Math.max(0, Math.min(1, clip.volume * fadeFactor));
-      if (mediaRef.current.volume !== clampedVolume) mediaRef.current.volume = clampedVolume;
-      
+      const effectiveMuted = clip.muted || trackMuted;
+      if (media.muted !== effectiveMuted) media.muted = effectiveMuted;
+
+      const clampedVolume = Math.max(0, Math.min(1, clip.volume * trackVolume * fadeFactor));
+      if (Math.abs(media.volume - clampedVolume) > 0.01) media.volume = clampedVolume;
+
       const effectiveRate = clip.speed * playbackSpeed;
-      if (mediaRef.current.playbackRate !== effectiveRate) mediaRef.current.playbackRate = effectiveRate;
+      if (media.playbackRate !== effectiveRate) media.playbackRate = effectiveRate;
 
       if (isPlaying) {
-        if (Math.abs(mediaRef.current.currentTime - mediaTime) > 0.25) {
-          mediaRef.current.currentTime = Math.max(0, mediaTime);
+        if (Math.abs(media.currentTime - mediaTime) > 0.25) {
+          try {
+            media.currentTime = mediaTime;
+          } catch {
+            // ignore seek if not ready
+          }
         }
-        if (mediaRef.current.paused) {
-          mediaRef.current.play().catch(() => {});
+        if (media.paused && media.readyState >= 2) {
+          media.play().catch(() => {
+            if (media instanceof HTMLVideoElement) {
+              media.muted = true;
+              media.play().catch(() => {});
+            }
+          });
         }
       } else {
-        if (Math.abs(mediaRef.current.currentTime - mediaTime) > 0.04) {
-          mediaRef.current.currentTime = Math.max(0, mediaTime);
+        if (Math.abs(media.currentTime - mediaTime) > 0.04) {
+          try {
+            media.currentTime = mediaTime;
+          } catch {
+            // ignore seek if not ready
+          }
         }
-        if (!mediaRef.current.paused) {
-          mediaRef.current.pause();
+        if (!media.paused) {
+          media.pause();
         }
       }
     } else {
-      if (!mediaRef.current.paused) {
-        mediaRef.current.pause();
+      if (!media.paused) {
+        media.pause();
       }
     }
-    
-    if (mediaRef.current instanceof HTMLVideoElement && imageRef.current) {
+
+    if (isActive && media instanceof HTMLVideoElement && imageRef.current) {
       imageRef.current.getLayer()?.batchDraw();
     }
   }, [
-    currentTime, 
-    isPlaying, 
-    clip.startTime, 
-    clip.duration, 
-    clip.offset, 
-    clip.speed, 
-    clip.muted, 
+    isActive,
+    mediaElement,
+    currentTime,
+    isPlaying,
+    trackMuted,
+    trackVolume,
+    clip.startTime,
+    clip.duration,
+    clip.offset,
+    clip.speed,
+    clip.muted,
     clip.volume,
     clip.fadeInDuration,
     clip.fadeOutDuration,
-    playbackSpeed
+    playbackSpeed,
   ]);
 
   // Transition and Transform calculations
@@ -695,6 +836,8 @@ function KonvaClip({ clip, currentTime, isPlaying, playbackSpeed }: KonvaClipPro
     ctx.rect(0, 0, clip.width, clip.height);
   }, [clip.transitionIn, clip.transitionOut, clip.width, clip.height, relativeTime, timeToEnd]);
 
+  if (!isActive) return null;
+
   if (clip.type === 'text') {
     return (
       <KonvaText 
@@ -728,20 +871,37 @@ function KonvaClip({ clip, currentTime, isPlaying, playbackSpeed }: KonvaClipPro
     );
   }
 
+  const hasActiveMaskTransition =
+    (clip.transitionIn &&
+      relativeTime < clip.transitionIn.duration &&
+      (clip.transitionIn.type === 'funnel' ||
+        clip.transitionIn.type === 'puzzle' ||
+        clip.transitionIn.type === 'star')) ||
+    (clip.transitionOut &&
+      timeToEnd < clip.transitionOut.duration &&
+      (clip.transitionOut.type === 'funnel' ||
+        clip.transitionOut.type === 'puzzle' ||
+        clip.transitionOut.type === 'star'));
+
   return (
-    <KonvaImage 
-      ref={imageRef}
-      image={mediaElement}
+    <Group
       x={currentX}
       y={currentY}
-      width={clip.width}
-      height={clip.height}
       scaleX={currentScale}
       scaleY={currentScale}
       rotation={clip.rotation}
       opacity={currentOpacity}
-      clipFunc={getClipFunc}
+      clipFunc={hasActiveMaskTransition ? getClipFunc : undefined}
       draggable
-    />
+    >
+      <KonvaImage 
+        ref={imageRef}
+        image={mediaElement}
+        x={0}
+        y={0}
+        width={clip.width}
+        height={clip.height}
+      />
+    </Group>
   );
 }

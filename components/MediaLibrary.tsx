@@ -66,7 +66,10 @@ const extractVideoThumbnail = (url: string): Promise<string> => {
 
     video.onseeked = () => capture();
     video.onloadeddata = () => {
-      video.currentTime = Math.min(0.5, (video.duration || 1) * 0.2);
+      const target = Number.isFinite(video.duration) && video.duration > 0
+        ? Math.min(0.5, video.duration * 0.2)
+        : 0.2;
+      video.currentTime = target;
     };
     video.onerror = () => {
       if (!resolved) {
@@ -126,7 +129,7 @@ export function MediaLibrary() {
           const media = document.createElement('video');
           media.src = url;
           media.onloadedmetadata = () => resolve({ 
-            duration: media.duration || 5, 
+            duration: Number.isFinite(media.duration) && media.duration > 0 ? media.duration : 5, 
             width: media.videoWidth || 1920, 
             height: media.videoHeight || 1080 
           });
@@ -140,7 +143,9 @@ export function MediaLibrary() {
         const dimensions = await new Promise<{ duration: number }>((resolve) => {
           const media = document.createElement('audio');
           media.src = url;
-          media.onloadedmetadata = () => resolve({ duration: media.duration || 5 });
+          media.onloadedmetadata = () => resolve({ 
+            duration: Number.isFinite(media.duration) && media.duration > 0 ? media.duration : 5 
+          });
           media.onerror = () => resolve({ duration: 5 });
         });
         duration = dimensions.duration;
@@ -168,11 +173,12 @@ export function MediaLibrary() {
     try {
       if (preset === 'neon' || preset === 'sunset') {
         const blob = await generateSyntheticVideo(preset === 'neon' ? 'neon' : 'sunset');
+        const ext = blob.type.includes('mp4') ? 'mp4' : 'webm';
         const url = URL.createObjectURL(blob);
         const thumb = await extractVideoThumbnail(url);
         addAsset({
           id: crypto.randomUUID(),
-          name: preset === 'neon' ? 'Cena_Neon_Horizon.mp4' : 'Cena_Sunset_Scene.mp4',
+          name: preset === 'neon' ? `Cena_Neon_Horizon.${ext}` : `Cena_Sunset_Scene.${ext}`,
           type: 'video',
           url,
           thumbnailUrl: thumb || undefined,
