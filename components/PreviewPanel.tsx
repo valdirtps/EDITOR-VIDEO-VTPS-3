@@ -33,7 +33,8 @@ export function PreviewPanel() {
     playbackSpeed,
     setPlaybackSpeed,
     setAspectRatio,
-    performanceMode
+    performanceMode,
+    loadCustomTextLibrary
   } = useVideoStore();
 
   const containerRef = useRef<HTMLDivElement>(null);
@@ -41,6 +42,10 @@ export function PreviewPanel() {
   const [dimensions, setDimensions] = useState({ width: 0, height: 0 });
   const [scale, setScale] = useState(1);
   const [isFullscreen, setIsFullscreen] = useState(false);
+
+  useEffect(() => {
+    loadCustomTextLibrary();
+  }, [loadCustomTextLibrary]);
 
   // Update canvas dimensions strictly based on middle viewport stage area
   useEffect(() => {

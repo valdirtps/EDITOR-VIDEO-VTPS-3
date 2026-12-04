@@ -432,6 +432,62 @@ export function Timeline() {
             <span>+ Texto</span>
           </button>
 
+          {/* Quick Open Transitions Settings */}
+          <button
+            type="button"
+            disabled={project.clips.length === 0}
+            onClick={() => {
+              const selected = project.clips.find(c => c.id === selectedClipId);
+              const targetVisual =
+                (selected && selected.type !== 'audio' ? selected : null) ||
+                project.clips.find(
+                  c => c.type !== 'audio' && currentTime >= c.startTime && currentTime <= c.startTime + c.duration
+                ) ||
+                project.clips.find(c => c.type !== 'audio');
+
+              if (targetVisual) {
+                setSelectedClip(targetVisual.id);
+                setCurrentTime(targetVisual.startTime);
+                window.dispatchEvent(new CustomEvent('vtps-open-transitions-tab'));
+              } else {
+                setSelectedClip(null);
+                window.dispatchEvent(new CustomEvent('vtps-open-project-transitions'));
+              }
+            }}
+            className="flex items-center gap-1 px-2 py-1 rounded bg-blue-500/15 hover:bg-blue-500/25 disabled:opacity-35 disabled:cursor-not-allowed text-blue-300 hover:text-blue-200 border border-blue-500/35 text-xs font-bold transition-colors cursor-pointer"
+            title="Abrir configurações de Transição de Entrada e Saída"
+          >
+            <ArrowLeftRight size={13} />
+            <span>Transições</span>
+          </button>
+
+          {/* Quick Open Audio Settings */}
+          <button
+            type="button"
+            disabled={!project.clips.some(c => c.type === 'audio' || c.type === 'video')}
+            onClick={() => {
+              const selected = project.clips.find(c => c.id === selectedClipId);
+              const targetAudio =
+                (selected && (selected.type === 'audio' || selected.type === 'video') ? selected : null) ||
+                project.clips.find(
+                  c => c.type === 'audio' && currentTime >= c.startTime && currentTime <= c.startTime + c.duration
+                ) ||
+                project.clips.find(c => c.type === 'audio') ||
+                project.clips.find(c => c.type === 'video');
+
+              if (targetAudio) {
+                setSelectedClip(targetAudio.id);
+                setCurrentTime(targetAudio.startTime);
+                window.dispatchEvent(new CustomEvent('vtps-open-audio-tab'));
+              }
+            }}
+            className="flex items-center gap-1 px-2 py-1 rounded bg-emerald-500/15 hover:bg-emerald-500/25 disabled:opacity-35 disabled:cursor-not-allowed text-emerald-300 hover:text-emerald-200 border border-emerald-500/35 text-xs font-bold transition-colors cursor-pointer"
+            title="Abrir ajustes de Áudio, Volume e Fade In/Out"
+          >
+            <Volume2 size={13} />
+            <span>Áudio</span>
+          </button>
+
           <div className="h-4 w-px bg-zinc-800 mx-1" />
 
           {/* Undo / Redo */}
@@ -1018,7 +1074,7 @@ function TimelineClip({
         )}
 
         {/* Inline Video/Audio Volume & Mute Control */}
-        {hasAudioControls && clipWidth >= 88 && (
+        {hasAudioControls && clipWidth >= 52 && (
           <div
             className="flex items-center gap-1 shrink-0 bg-zinc-950/75 border border-zinc-700/70 rounded px-1.5 py-0.5 z-10"
             onMouseDown={(e) => e.stopPropagation()}
@@ -1065,20 +1121,44 @@ function TimelineClip({
               onClick={(e) => {
                 e.stopPropagation();
                 setSelectedClip(clip.id);
+                setCurrentTime(clip.startTime);
                 window.dispatchEvent(new CustomEvent('vtps-open-audio-tab'));
               }}
               className={`text-[10px] font-mono font-bold tabular-nums leading-none cursor-pointer ${
-                isClipMuted ? 'text-rose-300' : volumePercent > 100 ? 'text-amber-300' : 'text-zinc-200 hover:text-blue-300'
+                isClipMuted ? 'text-rose-300' : volumePercent > 100 ? 'text-amber-300' : 'text-zinc-200 hover:text-emerald-300'
               }`}
-              title="Abrir ajustes detalhados de áudio"
+              title="Abrir ajustes detalhados de áudio (Volume, Fade In/Out, Velocidade)"
             >
-              {isClipMuted ? 'Mudo' : `${volumePercent}%`}
+              {clipWidth >= 82 ? (isClipMuted ? 'Mudo' : `${volumePercent}%`) : 'Áudio'}
             </button>
           </div>
         )}
 
+        {/* Inline Transitions Quick Button (for visual clips) */}
+        {clip.type !== 'audio' && clipWidth >= (clip.type === 'text' ? 115 : 72) && (
+          <button
+            type="button"
+            onMouseDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation();
+              setSelectedClip(clip.id);
+              setCurrentTime(clip.startTime);
+              window.dispatchEvent(new CustomEvent('vtps-open-transitions-tab'));
+            }}
+            className={`flex items-center gap-1 shrink-0 rounded px-1.5 py-0.5 z-10 text-[10px] font-bold cursor-pointer transition-colors border ${
+              hasTransIn || hasTransOut
+                ? 'bg-blue-600/35 hover:bg-blue-600/50 border-blue-400/60 text-blue-100'
+                : 'bg-zinc-950/75 hover:bg-blue-600/30 border-zinc-700/70 hover:border-blue-500/50 text-zinc-300 hover:text-blue-200'
+            }`}
+            title="Configurar transição de entrada e saída deste clipe"
+          >
+            <ArrowLeftRight size={10} />
+            {clipWidth >= 145 && <span>Trans.</span>}
+          </button>
+        )}
+
         {/* Inline Image Duration Pill */}
-        {clip.type === 'image' && clipWidth >= 72 && (
+        {clip.type === 'image' && clipWidth >= 105 && (
           <div
             className="flex items-center gap-1 shrink-0 bg-zinc-950/75 border border-zinc-700/70 rounded px-1.5 py-0.5 z-10 text-[10px] font-mono font-bold tabular-nums text-zinc-200"
             title={`Duração da imagem: ${Number(clip.duration.toFixed(1))}s (clique para ajustar no painel direito)`}
@@ -1088,18 +1168,40 @@ function TimelineClip({
           </div>
         )}
         
-        {/* Transition Out indicator */}
+        {/* Transition Out indicator (clickable) */}
         {clip.transitionOut && clip.transitionOut.type !== 'none' && (
-          <div className="absolute right-0 top-0 bottom-0 w-6 bg-gradient-to-l from-blue-600/50 to-transparent flex items-center justify-end pr-1 pointer-events-none">
-            <ArrowLeftRight size={10} className="text-blue-200" />
-          </div>
+          <button
+            type="button"
+            onMouseDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation();
+              setSelectedClip(clip.id);
+              setCurrentTime(clip.startTime);
+              window.dispatchEvent(new CustomEvent('vtps-open-transitions-tab'));
+            }}
+            className="absolute right-0 top-0 bottom-0 w-6 bg-gradient-to-l from-blue-600/60 hover:from-blue-500/80 to-transparent flex items-center justify-end pr-1 pointer-events-auto cursor-pointer z-10 transition-colors"
+            title={`Editar transição de saída (${clip.transitionOut.type})`}
+          >
+            <ArrowLeftRight size={10} className="text-blue-100" />
+          </button>
         )}
 
-        {/* Transition In indicator */}
+        {/* Transition In indicator (clickable) */}
         {clip.transitionIn && clip.transitionIn.type !== 'none' && (
-          <div className="absolute left-0 top-0 bottom-0 w-6 bg-gradient-to-r from-blue-600/50 to-transparent flex items-center justify-start pl-1 pointer-events-none">
-            <ArrowLeftRight size={10} className="text-blue-200" />
-          </div>
+          <button
+            type="button"
+            onMouseDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation();
+              setSelectedClip(clip.id);
+              setCurrentTime(clip.startTime);
+              window.dispatchEvent(new CustomEvent('vtps-open-transitions-tab'));
+            }}
+            className="absolute left-0 top-0 bottom-0 w-6 bg-gradient-to-r from-blue-600/60 hover:from-blue-500/80 to-transparent flex items-center justify-start pl-1 pointer-events-auto cursor-pointer z-10 transition-colors"
+            title={`Editar transição de entrada (${clip.transitionIn.type})`}
+          >
+            <ArrowLeftRight size={10} className="text-blue-100" />
+          </button>
         )}
       </div>
       

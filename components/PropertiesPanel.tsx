@@ -21,10 +21,135 @@ import {
   AlignRight, 
   Maximize2, 
   Trash2,
-  Shuffle
+  Shuffle,
+  Plus,
+  Upload,
+  X
 } from 'lucide-react';
 import { useVideoStore, PerformanceMode } from '@/store/useVideoStore';
-import { TransitionType, AspectRatioPreset, RANDOMIZABLE_TRANSITIONS } from '@/types/video';
+import { TransitionType, AspectRatioPreset, RANDOMIZABLE_TRANSITIONS, TextStylePreset } from '@/types/video';
+
+const DEFAULT_TEXT_STYLE_PRESETS: TextStylePreset[] = [
+  {
+    id: 'classic',
+    label: 'Clássico',
+    sample: 'Título Limpo',
+    style: {
+      fontFamily: 'Plus Jakarta Sans',
+      fontWeight: 'bold',
+      fontStyle: 'normal',
+      textTransform: 'none',
+      color: '#ffffff',
+      strokeWidth: 0,
+      textShadow: true,
+      textShadowColor: 'rgba(0,0,0,0.85)',
+      backgroundColor: undefined,
+      letterSpacing: 0,
+    },
+  },
+  {
+    id: 'impact',
+    label: 'Impacto',
+    sample: 'MANCHETE',
+    style: {
+      fontFamily: 'Anton',
+      fontWeight: 'normal',
+      fontStyle: 'normal',
+      textTransform: 'uppercase',
+      color: '#facc15',
+      strokeColor: '#000000',
+      strokeWidth: 6,
+      textShadow: true,
+      textShadowColor: '#000000',
+      backgroundColor: undefined,
+      letterSpacing: 1,
+    },
+  },
+  {
+    id: 'cinema',
+    label: 'Cinema',
+    sample: 'Elegante',
+    style: {
+      fontFamily: 'Playfair Display',
+      fontWeight: 'bold',
+      fontStyle: 'italic',
+      textTransform: 'none',
+      color: '#f8fafc',
+      strokeWidth: 0,
+      textShadow: true,
+      textShadowColor: 'rgba(0,0,0,0.9)',
+      backgroundColor: undefined,
+      letterSpacing: 3,
+    },
+  },
+  {
+    id: 'handwritten',
+    label: 'Manuscrito',
+    sample: 'Assinatura',
+    style: {
+      fontFamily: 'Pacifico',
+      fontWeight: 'normal',
+      fontStyle: 'normal',
+      textTransform: 'none',
+      color: '#fbcfe8',
+      strokeColor: '#831843',
+      strokeWidth: 2,
+      textShadow: true,
+      textShadowColor: 'rgba(0,0,0,0.75)',
+      backgroundColor: undefined,
+      letterSpacing: 0,
+    },
+  },
+  {
+    id: 'neon',
+    label: 'Neon Tech',
+    sample: 'FUTURO',
+    style: {
+      fontFamily: 'Orbitron',
+      fontWeight: 'bold',
+      fontStyle: 'normal',
+      textTransform: 'uppercase',
+      color: '#22d3ee',
+      strokeColor: '#0284c7',
+      strokeWidth: 3,
+      textShadow: true,
+      textShadowColor: '#06b6d4',
+      backgroundColor: undefined,
+      letterSpacing: 2,
+    },
+  },
+  {
+    id: 'badge',
+    label: 'Tarja Escura',
+    sample: 'LEGENDA',
+    style: {
+      fontFamily: 'Montserrat',
+      fontWeight: 'bold',
+      fontStyle: 'normal',
+      textTransform: 'none',
+      color: '#ffffff',
+      strokeWidth: 0,
+      textShadow: false,
+      backgroundColor: '#09090b',
+      letterSpacing: 0.5,
+    },
+  },
+];
+
+const DEFAULT_FONT_OPTIONS = [
+  { id: 'builtin-jakarta', family: 'Plus Jakarta Sans', tag: 'Moderna', isCustom: false },
+  { id: 'builtin-montserrat', family: 'Montserrat', tag: 'Geométrica', isCustom: false },
+  { id: 'builtin-bebas', family: 'Bebas Neue', tag: 'Condensada', isCustom: false },
+  { id: 'builtin-anton', family: 'Anton', tag: 'Impacto', isCustom: false },
+  { id: 'builtin-oswald', family: 'Oswald', tag: 'Manchete', isCustom: false },
+  { id: 'builtin-playfair', family: 'Playfair Display', tag: 'Clássica', isCustom: false },
+  { id: 'builtin-pacifico', family: 'Pacifico', tag: 'Manuscrita', isCustom: false },
+  { id: 'builtin-dancing', family: 'Dancing Script', tag: 'Caligrafia', isCustom: false },
+  { id: 'builtin-bangers', family: 'Bangers', tag: 'Divertida', isCustom: false },
+  { id: 'builtin-orbitron', family: 'Orbitron', tag: 'Futurista', isCustom: false },
+  { id: 'builtin-jetbrains', family: 'JetBrains Mono', tag: 'Máquina', isCustom: false },
+  { id: 'builtin-georgia', family: 'Georgia', tag: 'Editorial', isCustom: false },
+];
 
 function TransitionPreviewMini({ type }: { type: TransitionType | 'random' }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -180,6 +305,7 @@ export function PropertiesPanel() {
   const { 
     project, 
     selectedClipId, 
+    setSelectedClip,
     updateClip, 
     removeClip,
     setCurrentTime, 
@@ -192,7 +318,14 @@ export function PropertiesPanel() {
     defaultImageDuration,
     setDefaultImageDuration,
     setClipDurationRipple,
-    applyImageDurationToAll
+    applyImageDurationToAll,
+    customTextStyles,
+    customFonts,
+    loadCustomTextLibrary,
+    addCustomTextStyle,
+    removeCustomTextStyle,
+    addCustomFont,
+    removeCustomFont
   } = useVideoStore();
 
   const selectedClip = project.clips.find(c => c.id === selectedClipId);
@@ -202,7 +335,19 @@ export function PropertiesPanel() {
     tab: 'transform' | 'transitions' | 'media' | 'color' | 'text';
   }>({ clipId: null, tab: 'transform' });
   const textInputRef = useRef<HTMLTextAreaElement>(null);
+  const fontFileInputRef = useRef<HTMLInputElement>(null);
+  const panelScrollRef = useRef<HTMLDivElement>(null);
+  const bulkTransitionsRef = useRef<HTMLDivElement>(null);
+  const [isAddingCustomStyle, setIsAddingCustomStyle] = useState(false);
+  const [newStyleName, setNewStyleName] = useState('');
+  const [isAddingCustomFont, setIsAddingCustomFont] = useState(false);
+  const [newFontName, setNewFontName] = useState('');
+  const [fontAddError, setFontAddError] = useState<string | null>(null);
   const imageClipsCount = project.clips.filter(c => c.type === 'image').length;
+
+  useEffect(() => {
+    loadCustomTextLibrary();
+  }, [loadCustomTextLibrary]);
 
   const setActiveTab = (tab: 'transform' | 'transitions' | 'media' | 'color' | 'text') => {
     setTabState({ clipId: useVideoStore.getState().selectedClipId, tab });
@@ -211,18 +356,31 @@ export function PropertiesPanel() {
   useEffect(() => {
     const handleOpenAudioTab = () => {
       setTabState({ clipId: useVideoStore.getState().selectedClipId, tab: 'media' });
+      panelScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+    };
+    const handleOpenTransitionsTab = () => {
+      setTabState({ clipId: useVideoStore.getState().selectedClipId, tab: 'transitions' });
+      panelScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+    };
+    const handleOpenProjectTransitions = () => {
+      bulkTransitionsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     };
     const handleOpenTextTab = () => {
       setTabState({ clipId: useVideoStore.getState().selectedClipId, tab: 'text' });
+      panelScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
       setTimeout(() => {
         textInputRef.current?.focus();
         textInputRef.current?.select();
       }, 40);
     };
     window.addEventListener('vtps-open-audio-tab', handleOpenAudioTab);
+    window.addEventListener('vtps-open-transitions-tab', handleOpenTransitionsTab);
+    window.addEventListener('vtps-open-project-transitions', handleOpenProjectTransitions);
     window.addEventListener('vtps-open-text-tab', handleOpenTextTab);
     return () => {
       window.removeEventListener('vtps-open-audio-tab', handleOpenAudioTab);
+      window.removeEventListener('vtps-open-transitions-tab', handleOpenTransitionsTab);
+      window.removeEventListener('vtps-open-project-transitions', handleOpenProjectTransitions);
       window.removeEventListener('vtps-open-text-tab', handleOpenTextTab);
     };
   }, []);
@@ -236,8 +394,15 @@ export function PropertiesPanel() {
   };
 
   if (!selectedClip) {
+    const firstVisualClip = project.clips.find(
+      (c) => c.type === 'video' || c.type === 'image' || c.type === 'text'
+    );
+    const firstAudioClip =
+      project.clips.find((c) => c.type === 'audio') ||
+      project.clips.find((c) => c.type === 'video');
+
     return (
-      <div className="flex flex-col h-full bg-zinc-900 select-none overflow-y-auto timeline-scrollbar">
+      <div ref={panelScrollRef} className="flex flex-col h-full bg-zinc-900 select-none overflow-y-auto timeline-scrollbar">
         <div className="p-3.5 border-b border-zinc-800 flex items-center justify-between bg-zinc-950/90 backdrop-blur-sm sticky top-0 z-20">
           <div className="flex items-center gap-2">
             <Settings size={18} className="text-blue-500" />
@@ -246,6 +411,51 @@ export function PropertiesPanel() {
         </div>
         
         <div className="p-4 space-y-6">
+          {project.clips.length > 0 && (
+            <PropertySection title="Acesso Rápido na Linha" icon={<Zap size={14} className="text-amber-400" />}>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (firstVisualClip) {
+                      setSelectedClip(firstVisualClip.id);
+                      setCurrentTime(firstVisualClip.startTime);
+                      window.dispatchEvent(new CustomEvent('vtps-open-transitions-tab'));
+                    } else {
+                      bulkTransitionsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                    }
+                  }}
+                  className="p-2.5 rounded-lg bg-blue-600/20 hover:bg-blue-600/35 border border-blue-500/40 text-left transition-colors cursor-pointer"
+                >
+                  <div className="flex items-center gap-1.5 text-xs font-bold text-blue-200">
+                    <ArrowLeftRight size={13} className="text-blue-400" />
+                    <span>Transições</span>
+                  </div>
+                  <p className="text-[10px] text-zinc-300 mt-0.5">Entrada e Saída</p>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={!firstAudioClip}
+                  onClick={() => {
+                    if (firstAudioClip) {
+                      setSelectedClip(firstAudioClip.id);
+                      setCurrentTime(firstAudioClip.startTime);
+                      window.dispatchEvent(new CustomEvent('vtps-open-audio-tab'));
+                    }
+                  }}
+                  className="p-2.5 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/35 disabled:bg-zinc-900 disabled:border-zinc-800 disabled:opacity-45 border border-emerald-500/40 text-left transition-colors cursor-pointer disabled:cursor-not-allowed"
+                >
+                  <div className="flex items-center gap-1.5 text-xs font-bold text-emerald-200">
+                    <Volume2 size={13} className="text-emerald-400" />
+                    <span>Áudio e Fade</span>
+                  </div>
+                  <p className="text-[10px] text-zinc-300 mt-0.5">Volume, Mudo, Fade</p>
+                </button>
+              </div>
+            </PropertySection>
+          )}
+
           {/* Project Details */}
           <PropertySection title="Especificações" icon={<Layers size={15} />}>
             <div className="space-y-3 bg-zinc-950/60 p-3.5 rounded-lg border border-zinc-800/80 text-sm">
@@ -395,6 +605,7 @@ export function PropertiesPanel() {
           </PropertySection>
 
           {/* Bulk Transitions */}
+          <div ref={bulkTransitionsRef}>
           <PropertySection title="Transições em Massa (Todos os Clipes)" icon={<ArrowLeftRight size={13} />}>
             <div className="space-y-3 bg-zinc-950/60 p-3 rounded-lg border border-zinc-800/80">
               <div className="space-y-1">
@@ -448,6 +659,7 @@ export function PropertiesPanel() {
               </button>
             </div>
           </PropertySection>
+          </div>
         </div>
 
         <div className="mt-auto p-6 flex flex-col items-center justify-center text-zinc-600 border-t border-zinc-800/60 text-center">
@@ -488,12 +700,15 @@ export function PropertiesPanel() {
   const activeTab =
     selectedClip.type === 'text' && tabState.clipId !== selectedClip.id
       ? 'text'
-      : tabState.tab;
+      : selectedClip.type === 'audio' && tabState.clipId !== selectedClip.id
+        ? 'media'
+        : tabState.tab;
 
   const resolvedTab = (() => {
     if (activeTab === 'media' && selectedClip.type !== 'video' && selectedClip.type !== 'audio') return 'transform';
     if (activeTab === 'color' && selectedClip.type !== 'video' && selectedClip.type !== 'image') return 'transform';
     if (activeTab === 'text' && selectedClip.type !== 'text') return 'transform';
+    if (activeTab === 'transitions' && selectedClip.type === 'audio') return 'media';
     return activeTab;
   })();
 
@@ -508,7 +723,7 @@ export function PropertiesPanel() {
   ];
 
   return (
-    <div className="flex flex-col h-full bg-zinc-900 select-none overflow-y-auto timeline-scrollbar">
+    <div ref={panelScrollRef} className="flex flex-col h-full bg-zinc-900 select-none overflow-y-auto timeline-scrollbar">
       {/* Header with Clip Info & Quick Actions */}
       <div className="p-3 border-b border-zinc-800 bg-zinc-950/90 backdrop-blur-sm sticky top-0 z-20 flex items-center justify-between">
         <div className="flex items-center gap-2 min-w-0">
@@ -540,52 +755,76 @@ export function PropertiesPanel() {
         </div>
       </div>
 
-      {/* Tabs */}
-      <div className="flex items-center border-b border-zinc-800 bg-zinc-950/30 px-2 text-[11px] font-medium text-zinc-400 overflow-x-auto">
-        <button
-          onClick={() => setActiveTab('transform')}
-          className={`py-2 px-3 border-b-2 transition-colors whitespace-nowrap ${
-            resolvedTab === 'transform' ? 'border-blue-500 text-white font-semibold' : 'border-transparent hover:text-zinc-200'
-          }`}
-        >
-          Transformar
-        </button>
-        <button
-          onClick={() => setActiveTab('transitions')}
-          className={`py-2 px-3 border-b-2 transition-colors whitespace-nowrap ${
-            resolvedTab === 'transitions' ? 'border-blue-500 text-white font-semibold' : 'border-transparent hover:text-zinc-200'
-          }`}
-        >
-          Transições
-        </button>
-        {hasAudioTrack && (
+      {/* Tabs (Always Visible, Wrapped Cleanly Without Horizontal Clipping) */}
+      <div className="flex flex-wrap items-center gap-1 border-b border-zinc-800 bg-zinc-950/60 p-1.5 text-[11px] font-semibold text-zinc-400">
+        {selectedClip.type !== 'audio' && (
           <button
-            onClick={() => setActiveTab('media')}
-            className={`py-2 px-3 border-b-2 transition-colors whitespace-nowrap ${
-              resolvedTab === 'media' ? 'border-blue-500 text-white font-semibold' : 'border-transparent hover:text-zinc-200'
+            type="button"
+            onClick={() => setActiveTab('transform')}
+            className={`flex items-center gap-1 py-1.5 px-2.5 rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+              resolvedTab === 'transform'
+                ? 'bg-blue-600 text-white shadow-sm'
+                : 'bg-zinc-900/80 text-zinc-300 hover:bg-zinc-800 hover:text-white'
             }`}
           >
-            Áudio
+            <Move size={12} />
+            <span>Geral</span>
+          </button>
+        )}
+        {selectedClip.type !== 'audio' && (
+          <button
+            type="button"
+            onClick={() => setActiveTab('transitions')}
+            className={`flex items-center gap-1 py-1.5 px-2.5 rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+              resolvedTab === 'transitions'
+                ? 'bg-blue-600 text-white shadow-sm'
+                : 'bg-zinc-900/80 text-zinc-300 hover:bg-zinc-800 hover:text-white'
+            }`}
+          >
+            <ArrowLeftRight size={12} />
+            <span>Transições</span>
+          </button>
+        )}
+        {hasAudioTrack && (
+          <button
+            type="button"
+            onClick={() => setActiveTab('media')}
+            className={`flex items-center gap-1 py-1.5 px-2.5 rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+              resolvedTab === 'media'
+                ? 'bg-emerald-600 text-white shadow-sm'
+                : 'bg-zinc-900/80 text-zinc-300 hover:bg-zinc-800 hover:text-white'
+            }`}
+          >
+            <Volume2 size={12} />
+            <span>Áudio</span>
           </button>
         )}
         {(selectedClip.type === 'video' || selectedClip.type === 'image') && (
           <button
+            type="button"
             onClick={() => setActiveTab('color')}
-            className={`py-2 px-3 border-b-2 transition-colors whitespace-nowrap ${
-              resolvedTab === 'color' ? 'border-blue-500 text-white font-semibold' : 'border-transparent hover:text-zinc-200'
+            className={`flex items-center gap-1 py-1.5 px-2.5 rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+              resolvedTab === 'color'
+                ? 'bg-blue-600 text-white shadow-sm'
+                : 'bg-zinc-900/80 text-zinc-300 hover:bg-zinc-800 hover:text-white'
             }`}
           >
-            Filtros
+            <Palette size={12} />
+            <span>Filtros</span>
           </button>
         )}
         {selectedClip.type === 'text' && (
           <button
+            type="button"
             onClick={() => setActiveTab('text')}
-            className={`py-2 px-3 border-b-2 transition-colors whitespace-nowrap ${
-              resolvedTab === 'text' ? 'border-blue-500 text-white font-semibold' : 'border-transparent hover:text-zinc-200'
+            className={`flex items-center gap-1 py-1.5 px-2.5 rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+              resolvedTab === 'text'
+                ? 'bg-amber-500 text-zinc-950 font-bold shadow-sm'
+                : 'bg-zinc-900/80 text-zinc-300 hover:bg-zinc-800 hover:text-white'
             }`}
           >
-            Texto
+            <Type size={12} />
+            <span>Texto</span>
           </button>
         )}
       </div>
@@ -736,6 +975,104 @@ export function PropertiesPanel() {
                         </button>
                       );
                     })}
+                  </div>
+                </div>
+              </PropertySection>
+            )}
+
+            {selectedClip.type !== 'audio' && (
+              <PropertySection title="Transições (Entrada e Saída)" icon={<ArrowLeftRight size={13} className="text-blue-400" />}>
+                <div className="space-y-2.5 bg-zinc-950/60 p-3 rounded-lg border border-zinc-800/80">
+                  <div className="grid grid-cols-2 gap-2">
+                    <div className="space-y-1">
+                      <label className="text-[11px] text-zinc-300 font-semibold block">Entrada (Início)</label>
+                      <select
+                        className="w-full bg-zinc-900 border border-zinc-700/80 rounded-md p-1.5 text-xs text-zinc-100 outline-none focus:border-blue-500"
+                        value={selectedClip.transitionIn?.type || 'none'}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          const duration = selectedClip.transitionIn?.duration || 0.8;
+                          if (val === 'random') {
+                            const pool = RANDOMIZABLE_TRANSITIONS.filter(t => t !== selectedClip.transitionIn?.type);
+                            const chosen = pool[Math.floor(Math.random() * pool.length)];
+                            handleUpdate({ transitionIn: { type: chosen, duration } });
+                            return;
+                          }
+                          const type = val as TransitionType;
+                          handleUpdate({
+                            transitionIn: type === 'none' ? undefined : { type, duration }
+                          });
+                        }}
+                      >
+                        <option value="none">Nenhuma</option>
+                        <option value="random">Aleatória</option>
+                        <option value="crossfade">Crossfade</option>
+                        <option value="fade-to-black">Fade Preto</option>
+                        <option value="fade-to-white">Fade Branco</option>
+                        <option value="wipe-left">Wipe Esquerda</option>
+                        <option value="wipe-right">Wipe Direita</option>
+                        <option value="wipe-up">Wipe Cima</option>
+                        <option value="wipe-down">Wipe Baixo</option>
+                        <option value="zoom">Zoom</option>
+                        <option value="funnel">Funil</option>
+                        <option value="puzzle">Blocos</option>
+                        <option value="star">Estrela</option>
+                      </select>
+                    </div>
+
+                    <div className="space-y-1">
+                      <label className="text-[11px] text-zinc-300 font-semibold block">Saída (Fim)</label>
+                      <select
+                        className="w-full bg-zinc-900 border border-zinc-700/80 rounded-md p-1.5 text-xs text-zinc-100 outline-none focus:border-blue-500"
+                        value={selectedClip.transitionOut?.type || 'none'}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          const duration = selectedClip.transitionOut?.duration || 0.8;
+                          if (val === 'random') {
+                            const pool = RANDOMIZABLE_TRANSITIONS.filter(t => t !== selectedClip.transitionOut?.type);
+                            const chosen = pool[Math.floor(Math.random() * pool.length)];
+                            handleUpdate({ transitionOut: { type: chosen, duration } });
+                            return;
+                          }
+                          const type = val as TransitionType;
+                          handleUpdate({
+                            transitionOut: type === 'none' ? undefined : { type, duration }
+                          });
+                        }}
+                      >
+                        <option value="none">Nenhuma</option>
+                        <option value="random">Aleatória</option>
+                        <option value="crossfade">Crossfade</option>
+                        <option value="fade-to-black">Fade Preto</option>
+                        <option value="fade-to-white">Fade Branco</option>
+                        <option value="wipe-left">Wipe Esquerda</option>
+                        <option value="wipe-right">Wipe Direita</option>
+                        <option value="wipe-up">Wipe Cima</option>
+                        <option value="wipe-down">Wipe Baixo</option>
+                        <option value="zoom">Zoom</option>
+                        <option value="funnel">Funil</option>
+                        <option value="puzzle">Blocos</option>
+                        <option value="star">Estrela</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2 pt-0.5">
+                    <button
+                      type="button"
+                      onClick={() => applyRandomTransitions({ target: 'both', duration: 0.8 })}
+                      className="flex items-center gap-1 px-2 py-1 rounded bg-indigo-600/25 hover:bg-indigo-600/40 text-indigo-200 hover:text-white border border-indigo-500/40 text-[11px] font-semibold cursor-pointer"
+                    >
+                      <Shuffle size={11} />
+                      <span>Aleatórias</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('transitions')}
+                      className="text-xs text-blue-400 hover:text-blue-300 font-semibold cursor-pointer"
+                    >
+                      Duração e Prévia →
+                    </button>
                   </div>
                 </div>
               </PropertySection>
@@ -1049,12 +1386,23 @@ export function PropertiesPanel() {
                   />
                 </div>
 
-                <div className="pt-2">
+                <div className="pt-2 grid grid-cols-2 gap-2">
                   <InputField 
-                    label="Velocidade de Reprodução" 
+                    label="Velocidade" 
                     value={selectedClip.speed} 
                     step={0.25} 
                     onChange={(val) => handleUpdate({ speed: Math.max(0.25, Math.min(4, parseFloat(val) || 1)) })} 
+                  />
+                  <InputField
+                    label="Duração (s)"
+                    value={Number(selectedClip.duration.toFixed(1))}
+                    step={0.5}
+                    onChange={(val) => {
+                      const parsed = parseFloat(val);
+                      if (!Number.isNaN(parsed) && parsed >= 0.2) {
+                        setClipDurationRipple(selectedClip.id, parsed);
+                      }
+                    }}
                   />
                 </div>
 
@@ -1150,176 +1498,364 @@ export function PropertiesPanel() {
               </div>
             </PropertySection>
 
-            <PropertySection title="Estilos Prontos (1 Clique)" icon={<Sparkles size={13} className="text-amber-400" />}>
-              <div className="grid grid-cols-2 gap-2">
-                {[
-                  {
-                    id: 'classic',
-                    label: 'Clássico',
-                    sample: 'Título Limpo',
-                    style: {
-                      fontFamily: 'Plus Jakarta Sans',
-                      fontWeight: 'bold' as const,
-                      fontStyle: 'normal' as const,
-                      textTransform: 'none' as const,
-                      color: '#ffffff',
-                      strokeWidth: 0,
-                      textShadow: true,
-                      textShadowColor: 'rgba(0,0,0,0.85)',
-                      backgroundColor: undefined,
-                      letterSpacing: 0,
-                    },
-                  },
-                  {
-                    id: 'impact',
-                    label: 'Impacto',
-                    sample: 'MANCHETE',
-                    style: {
-                      fontFamily: 'Anton',
-                      fontWeight: 'normal' as const,
-                      fontStyle: 'normal' as const,
-                      textTransform: 'uppercase' as const,
-                      color: '#facc15',
-                      strokeColor: '#000000',
-                      strokeWidth: 6,
-                      textShadow: true,
-                      textShadowColor: '#000000',
-                      backgroundColor: undefined,
-                      letterSpacing: 1,
-                    },
-                  },
-                  {
-                    id: 'cinema',
-                    label: 'Cinema',
-                    sample: 'Elegante',
-                    style: {
-                      fontFamily: 'Playfair Display',
-                      fontWeight: 'bold' as const,
-                      fontStyle: 'italic' as const,
-                      textTransform: 'none' as const,
-                      color: '#f8fafc',
-                      strokeWidth: 0,
-                      textShadow: true,
-                      textShadowColor: 'rgba(0,0,0,0.9)',
-                      backgroundColor: undefined,
-                      letterSpacing: 3,
-                    },
-                  },
-                  {
-                    id: 'handwritten',
-                    label: 'Manuscrito',
-                    sample: 'Assinatura',
-                    style: {
-                      fontFamily: 'Pacifico',
-                      fontWeight: 'normal' as const,
-                      fontStyle: 'normal' as const,
-                      textTransform: 'none' as const,
-                      color: '#fbcfe8',
-                      strokeColor: '#831843',
-                      strokeWidth: 2,
-                      textShadow: true,
-                      textShadowColor: 'rgba(0,0,0,0.75)',
-                      backgroundColor: undefined,
-                      letterSpacing: 0,
-                    },
-                  },
-                  {
-                    id: 'neon',
-                    label: 'Neon Tech',
-                    sample: 'FUTURO',
-                    style: {
-                      fontFamily: 'Orbitron',
-                      fontWeight: 'bold' as const,
-                      fontStyle: 'normal' as const,
-                      textTransform: 'uppercase' as const,
-                      color: '#22d3ee',
-                      strokeColor: '#0284c7',
-                      strokeWidth: 3,
-                      textShadow: true,
-                      textShadowColor: '#06b6d4',
-                      backgroundColor: undefined,
-                      letterSpacing: 2,
-                    },
-                  },
-                  {
-                    id: 'badge',
-                    label: 'Tarja Escura',
-                    sample: 'LEGENDA',
-                    style: {
-                      fontFamily: 'Montserrat',
-                      fontWeight: 'bold' as const,
-                      fontStyle: 'normal' as const,
-                      textTransform: 'none' as const,
-                      color: '#ffffff',
-                      strokeWidth: 0,
-                      textShadow: false,
-                      backgroundColor: '#09090b',
-                      letterSpacing: 0.5,
-                    },
-                  },
-                ].map((preset) => (
-                  <button
-                    key={preset.id}
-                    type="button"
-                    onClick={() => handleUpdate(preset.style)}
-                    className="p-2.5 rounded-lg bg-zinc-950/70 hover:bg-zinc-800 border border-zinc-800 hover:border-amber-500/60 text-left transition-all cursor-pointer flex flex-col gap-0.5"
-                  >
-                    <span
-                      className="text-sm truncate block"
-                      style={{
-                        fontFamily: preset.style.fontFamily,
-                        fontWeight: preset.style.fontWeight,
-                        fontStyle: preset.style.fontStyle,
-                        color: preset.style.color,
-                        textShadow: preset.style.textShadow ? '0 1px 4px rgba(0,0,0,0.9)' : undefined,
-                      }}
+            <PropertySection
+              title="Estilos Prontos (1 Clique)"
+              icon={<Sparkles size={13} className="text-amber-400" />}
+              action={
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsAddingCustomStyle((prev) => !prev);
+                    setNewStyleName('');
+                  }}
+                  className="flex items-center gap-1 px-2 py-0.5 rounded bg-amber-500/20 hover:bg-amber-500/35 text-amber-300 hover:text-white border border-amber-500/40 text-[10px] font-bold transition-colors cursor-pointer"
+                  title="Salvar a formatação atual como um novo estilo na lista"
+                >
+                  <Plus size={11} />
+                  <span>Novo Estilo</span>
+                </button>
+              }
+            >
+              {isAddingCustomStyle && (
+                <div className="mb-2.5 p-2.5 rounded-lg bg-zinc-950/90 border border-amber-500/40 space-y-2">
+                  <div className="flex items-center justify-between text-[11px] text-amber-200 font-semibold">
+                    <span>Salvar estilo atual na lista</span>
+                    <button
+                      type="button"
+                      onClick={() => setIsAddingCustomStyle(false)}
+                      className="text-zinc-400 hover:text-white cursor-pointer"
                     >
-                      {preset.sample}
-                    </span>
-                    <span className="text-[10px] text-zinc-400 font-semibold uppercase tracking-wide">
-                      {preset.label}
-                    </span>
-                  </button>
+                      <X size={13} />
+                    </button>
+                  </div>
+                  <div
+                    className="p-2 rounded bg-zinc-900/90 border border-zinc-800 text-center truncate"
+                    style={{
+                      fontFamily: selectedClip.fontFamily || 'Plus Jakarta Sans',
+                      fontWeight: selectedClip.fontWeight || 'normal',
+                      fontStyle: selectedClip.fontStyle || 'normal',
+                      textDecoration: selectedClip.textDecoration === 'underline' ? 'underline' : undefined,
+                      textTransform: selectedClip.textTransform === 'uppercase' ? 'uppercase' : undefined,
+                      color: selectedClip.color || '#ffffff',
+                      backgroundColor: selectedClip.backgroundColor || undefined,
+                      textShadow: selectedClip.textShadow ? '0 1px 4px rgba(0,0,0,0.9)' : undefined,
+                    }}
+                  >
+                    {selectedClip.text?.trim() || 'Prévia do Estilo'}
+                  </div>
+                  <div className="flex gap-1.5">
+                    <input
+                      type="text"
+                      value={newStyleName}
+                      onChange={(e) => setNewStyleName(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' && newStyleName.trim()) {
+                          addCustomTextStyle({
+                            id: `custom-style-${Date.now()}`,
+                            label: newStyleName.trim(),
+                            sample: (selectedClip.text || newStyleName.trim()).slice(0, 14) || 'Estilo',
+                            style: {
+                              fontFamily: selectedClip.fontFamily || 'Plus Jakarta Sans',
+                              fontWeight: selectedClip.fontWeight || 'normal',
+                              fontStyle: selectedClip.fontStyle || 'normal',
+                              textDecoration: selectedClip.textDecoration || 'none',
+                              textTransform: selectedClip.textTransform || 'none',
+                              color: selectedClip.color || '#ffffff',
+                              strokeColor: selectedClip.strokeColor,
+                              strokeWidth: selectedClip.strokeWidth ?? 0,
+                              textShadow: Boolean(selectedClip.textShadow),
+                              textShadowColor: selectedClip.textShadowColor,
+                              backgroundColor: selectedClip.backgroundColor,
+                              letterSpacing: selectedClip.letterSpacing ?? 0,
+                            },
+                          });
+                          setNewStyleName('');
+                          setIsAddingCustomStyle(false);
+                        }
+                      }}
+                      placeholder="Nome do estilo (ex: Meu Título)"
+                      className="flex-1 min-w-0 bg-zinc-900 border border-zinc-700 rounded px-2 py-1 text-xs text-white focus:border-amber-400 outline-none"
+                    />
+                    <button
+                      type="button"
+                      disabled={!newStyleName.trim()}
+                      onClick={() => {
+                        if (!newStyleName.trim()) return;
+                        addCustomTextStyle({
+                          id: `custom-style-${Date.now()}`,
+                          label: newStyleName.trim(),
+                          sample: (selectedClip.text || newStyleName.trim()).slice(0, 14) || 'Estilo',
+                          style: {
+                            fontFamily: selectedClip.fontFamily || 'Plus Jakarta Sans',
+                            fontWeight: selectedClip.fontWeight || 'normal',
+                            fontStyle: selectedClip.fontStyle || 'normal',
+                            textDecoration: selectedClip.textDecoration || 'none',
+                            textTransform: selectedClip.textTransform || 'none',
+                            color: selectedClip.color || '#ffffff',
+                            strokeColor: selectedClip.strokeColor,
+                            strokeWidth: selectedClip.strokeWidth ?? 0,
+                            textShadow: Boolean(selectedClip.textShadow),
+                            textShadowColor: selectedClip.textShadowColor,
+                            backgroundColor: selectedClip.backgroundColor,
+                            letterSpacing: selectedClip.letterSpacing ?? 0,
+                          },
+                        });
+                        setNewStyleName('');
+                        setIsAddingCustomStyle(false);
+                      }}
+                      className="px-2.5 py-1 rounded bg-amber-500 hover:bg-amber-400 disabled:bg-zinc-800 disabled:text-zinc-500 text-zinc-950 text-xs font-bold transition-colors cursor-pointer disabled:cursor-not-allowed shrink-0"
+                    >
+                      Salvar
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              <div className="grid grid-cols-2 gap-2">
+                {[...DEFAULT_TEXT_STYLE_PRESETS, ...customTextStyles].map((preset) => (
+                  <div
+                    key={preset.id}
+                    className="relative group"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => handleUpdate(preset.style)}
+                      className="w-full p-2.5 rounded-lg bg-zinc-950/70 hover:bg-zinc-800 border border-zinc-800 hover:border-amber-500/60 text-left transition-all cursor-pointer flex flex-col gap-0.5"
+                    >
+                      <span
+                        className="text-sm truncate block pr-4"
+                        style={{
+                          fontFamily: preset.style.fontFamily,
+                          fontWeight: preset.style.fontWeight,
+                          fontStyle: preset.style.fontStyle,
+                          textDecoration: preset.style.textDecoration === 'underline' ? 'underline' : undefined,
+                          textTransform: preset.style.textTransform === 'uppercase' ? 'uppercase' : undefined,
+                          color: preset.style.color,
+                          textShadow: preset.style.textShadow ? '0 1px 4px rgba(0,0,0,0.9)' : undefined,
+                        }}
+                      >
+                        {preset.sample}
+                      </span>
+                      <span className="text-[10px] text-zinc-400 font-semibold uppercase tracking-wide truncate">
+                        {preset.label}
+                      </span>
+                    </button>
+
+                    {preset.isCustom && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          removeCustomTextStyle(preset.id);
+                        }}
+                        className="absolute top-1.5 right-1.5 p-1 rounded bg-zinc-900/90 text-zinc-400 hover:text-rose-400 opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
+                        title="Remover estilo salvo"
+                      >
+                        <Trash2 size={11} />
+                      </button>
+                    )}
+                  </div>
                 ))}
               </div>
             </PropertySection>
 
-            <PropertySection title="Estilos de Letras (Fontes)" icon={<Type size={13} className="text-blue-400" />}>
+            <PropertySection
+              title="Estilos de Letras (Fontes)"
+              icon={<Type size={13} className="text-blue-400" />}
+              action={
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsAddingCustomFont((prev) => !prev);
+                    setFontAddError(null);
+                  }}
+                  className="flex items-center gap-1 px-2 py-0.5 rounded bg-blue-600/25 hover:bg-blue-600/40 text-blue-300 hover:text-white border border-blue-500/40 text-[10px] font-bold transition-colors cursor-pointer"
+                  title="Adicionar nova fonte à lista"
+                >
+                  <Plus size={11} />
+                  <span>Nova Fonte</span>
+                </button>
+              }
+            >
               <div className="space-y-3 bg-zinc-950/60 p-3 rounded-lg border border-zinc-800/80">
+                {isAddingCustomFont && (
+                  <div className="p-2.5 rounded-lg bg-zinc-900/95 border border-blue-500/40 space-y-2.5">
+                    <div className="flex items-center justify-between text-[11px] text-blue-200 font-semibold">
+                      <span>Incluir nova fonte na lista</span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsAddingCustomFont(false);
+                          setFontAddError(null);
+                        }}
+                        className="text-zinc-400 hover:text-white cursor-pointer"
+                      >
+                        <X size={13} />
+                      </button>
+                    </div>
+
+                    <div className="flex gap-1.5">
+                      <input
+                        type="text"
+                        value={newFontName}
+                        onChange={(e) => {
+                          setNewFontName(e.target.value);
+                          setFontAddError(null);
+                        }}
+                        onKeyDown={async (e) => {
+                          if (e.key === 'Enter' && newFontName.trim()) {
+                            const family = newFontName.trim();
+                            await addCustomFont({
+                              id: `font-${Date.now()}`,
+                              family,
+                              tag: 'Google',
+                              source: 'google',
+                            });
+                            handleUpdate({ fontFamily: family });
+                            setNewFontName('');
+                            setIsAddingCustomFont(false);
+                          }
+                        }}
+                        placeholder="Nome Google Font (ex: Lobster, Cinzel)"
+                        className="flex-1 min-w-0 bg-zinc-950 border border-zinc-700 rounded px-2 py-1 text-xs text-white focus:border-blue-400 outline-none"
+                      />
+                      <button
+                        type="button"
+                        disabled={!newFontName.trim()}
+                        onClick={async () => {
+                          const family = newFontName.trim();
+                          if (!family) return;
+                          await addCustomFont({
+                            id: `font-${Date.now()}`,
+                            family,
+                            tag: 'Google',
+                            source: 'google',
+                          });
+                          handleUpdate({ fontFamily: family });
+                          setNewFontName('');
+                          setIsAddingCustomFont(false);
+                        }}
+                        className="px-2.5 py-1 rounded bg-blue-600 hover:bg-blue-500 disabled:bg-zinc-800 disabled:text-zinc-500 text-white text-xs font-bold transition-colors cursor-pointer disabled:cursor-not-allowed shrink-0"
+                      >
+                        Incluir
+                      </button>
+                    </div>
+
+                    <div className="flex flex-wrap gap-1">
+                      {['Lobster', 'Cinzel', 'Caveat', 'Poppins', 'Righteous', 'Permanent Marker'].map((sug) => (
+                        <button
+                          key={sug}
+                          type="button"
+                          onClick={async () => {
+                            await addCustomFont({
+                              id: `font-${Date.now()}-${sug}`,
+                              family: sug,
+                              tag: 'Google',
+                              source: 'google',
+                            });
+                            handleUpdate({ fontFamily: sug });
+                            setIsAddingCustomFont(false);
+                          }}
+                          className="px-1.5 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 text-[10px] text-zinc-200 border border-zinc-700 cursor-pointer"
+                        >
+                          + {sug}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="pt-1 border-t border-zinc-800 flex items-center justify-between gap-2">
+                      <span className="text-[10px] text-zinc-400">Ou envie arquivo do computador:</span>
+                      <button
+                        type="button"
+                        onClick={() => fontFileInputRef.current?.click()}
+                        className="flex items-center gap-1 px-2 py-1 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-200 hover:text-white text-[10px] font-semibold border border-zinc-700 cursor-pointer"
+                      >
+                        <Upload size={11} />
+                        <span>.TTF / .OTF / .WOFF</span>
+                      </button>
+                      <input
+                        ref={fontFileInputRef}
+                        type="file"
+                        accept=".ttf,.otf,.woff,.woff2"
+                        className="hidden"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          if (!file) return;
+                          const cleanName = file.name.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' ').trim();
+                          if (!cleanName) {
+                            setFontAddError('Nome de arquivo inválido.');
+                            return;
+                          }
+                          const reader = new FileReader();
+                          reader.onload = async () => {
+                            const dataUrl = typeof reader.result === 'string' ? reader.result : '';
+                            if (!dataUrl) {
+                              setFontAddError('Não foi possível ler o arquivo da fonte.');
+                              return;
+                            }
+                            await addCustomFont({
+                              id: `font-file-${Date.now()}`,
+                              family: cleanName,
+                              tag: 'Arquivo',
+                              source: 'file',
+                              dataUrl,
+                            });
+                            handleUpdate({ fontFamily: cleanName });
+                            setIsAddingCustomFont(false);
+                            setFontAddError(null);
+                          };
+                          reader.onerror = () => setFontAddError('Erro ao carregar arquivo da fonte.');
+                          reader.readAsDataURL(file);
+                          e.target.value = '';
+                        }}
+                      />
+                    </div>
+
+                    {fontAddError && (
+                      <p className="text-[11px] text-rose-400 font-medium">{fontAddError}</p>
+                    )}
+                  </div>
+                )}
+
                 <div className="grid grid-cols-2 gap-1.5 max-h-52 overflow-y-auto pr-1 timeline-scrollbar">
                   {[
-                    { family: 'Plus Jakarta Sans', tag: 'Moderna' },
-                    { family: 'Montserrat', tag: 'Geométrica' },
-                    { family: 'Bebas Neue', tag: 'Condensada' },
-                    { family: 'Anton', tag: 'Impacto' },
-                    { family: 'Oswald', tag: 'Manchete' },
-                    { family: 'Playfair Display', tag: 'Clássica' },
-                    { family: 'Pacifico', tag: 'Manuscrita' },
-                    { family: 'Dancing Script', tag: 'Caligrafia' },
-                    { family: 'Bangers', tag: 'Divertida' },
-                    { family: 'Orbitron', tag: 'Futurista' },
-                    { family: 'JetBrains Mono', tag: 'Máquina' },
-                    { family: 'Georgia', tag: 'Editorial' },
+                    ...DEFAULT_FONT_OPTIONS,
+                    ...customFonts.map((f) => ({ id: f.id, family: f.family, tag: f.tag, isCustom: true })),
                   ].map((font) => {
                     const isActive = (selectedClip.fontFamily || 'Plus Jakarta Sans') === font.family;
                     return (
-                      <button
-                        key={font.family}
-                        type="button"
-                        onClick={() => handleUpdate({ fontFamily: font.family })}
-                        className={`p-2 rounded-md border text-left transition-all cursor-pointer ${
-                          isActive
-                            ? 'bg-blue-600/20 border-blue-500 text-white shadow-sm'
-                            : 'bg-zinc-900/90 border-zinc-800 text-zinc-200 hover:border-zinc-700 hover:bg-zinc-800'
-                        }`}
-                      >
-                        <div className="text-sm truncate leading-tight" style={{ fontFamily: font.family }}>
-                          Abc 123
-                        </div>
-                        <div className="text-[10px] text-zinc-400 truncate mt-0.5">
-                          {font.family} · {font.tag}
-                        </div>
-                      </button>
+                      <div key={font.id} className="relative group">
+                        <button
+                          type="button"
+                          onClick={() => handleUpdate({ fontFamily: font.family })}
+                          className={`w-full p-2 rounded-md border text-left transition-all cursor-pointer ${
+                            isActive
+                              ? 'bg-blue-600/20 border-blue-500 text-white shadow-sm'
+                              : 'bg-zinc-900/90 border-zinc-800 text-zinc-200 hover:border-zinc-700 hover:bg-zinc-800'
+                          }`}
+                        >
+                          <div className="text-sm truncate leading-tight pr-4" style={{ fontFamily: font.family }}>
+                            Abc 123
+                          </div>
+                          <div className="text-[10px] text-zinc-400 truncate mt-0.5">
+                            {font.family} · {font.tag}
+                          </div>
+                        </button>
+
+                        {font.isCustom && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              removeCustomFont(font.id);
+                            }}
+                            className="absolute top-1.5 right-1.5 p-1 rounded bg-zinc-900/90 text-zinc-400 hover:text-rose-400 opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
+                            title="Remover fonte da lista"
+                          >
+                            <Trash2 size={10} />
+                          </button>
+                        )}
+                      </div>
                     );
                   })}
                 </div>
@@ -1587,12 +2123,15 @@ export function PropertiesPanel() {
   );
 }
 
-function PropertySection({ title, icon, children }: { title: string; icon: React.ReactNode; children: React.ReactNode }) {
+function PropertySection({ title, icon, action, children }: { title: string; icon: React.ReactNode; action?: React.ReactNode; children: React.ReactNode }) {
   return (
     <div className="space-y-2.5">
-      <div className="flex items-center gap-2 text-zinc-300 text-xs font-bold uppercase tracking-wider">
-        {icon}
-        <span>{title}</span>
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 text-zinc-300 text-xs font-bold uppercase tracking-wider">
+          {icon}
+          <span>{title}</span>
+        </div>
+        {action}
       </div>
       <div>
         {children}

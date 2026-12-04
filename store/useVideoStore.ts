@@ -1,5 +1,9 @@
 import { create } from 'zustand';
-import { Project, VideoClip, Track, MediaAsset, AspectRatioPreset, RANDOMIZABLE_TRANSITIONS, TransitionType, getAspectFitRect } from '../types/video';
+import { Project, VideoClip, Track, MediaAsset, AspectRatioPreset, RANDOMIZABLE_TRANSITIONS, TransitionType, TextStylePreset, CustomFontOption, getAspectFitRect } from '../types/video';
+import { registerCustomFontInBrowser } from '../utils/fontLoader';
+
+const CUSTOM_STYLES_STORAGE_KEY = 'vtps_custom_text_styles_v1';
+const CUSTOM_FONTS_STORAGE_KEY = 'vtps_custom_fonts_v1';
 
 export type PerformanceMode = 'quality' | 'balanced' | 'economy';
 
@@ -28,6 +32,9 @@ interface VideoState {
   playbackSpeed: number;
   defaultImageDuration: number;
   pendingDuplicateConfirmation: PendingDuplicateConfirmation | null;
+  customTextStyles: TextStylePreset[];
+  customFonts: CustomFontOption[];
+  hasLoadedTextLibrary: boolean;
   
   // Actions
   setProject: (project: Project) => void;
@@ -73,6 +80,13 @@ interface VideoState {
   updateTrack: (id: string, updates: Partial<Track>) => void;
   removeTrack: (id: string) => void;
   newProject: () => void;
+
+  // Custom text style & font actions
+  loadCustomTextLibrary: () => void;
+  addCustomTextStyle: (preset: TextStylePreset) => void;
+  removeCustomTextStyle: (id: string) => void;
+  addCustomFont: (font: CustomFontOption) => Promise<void>;
+  removeCustomFont: (id: string) => void;
 }
 
 const DEFAULT_PROJECT: Project = {
@@ -150,6 +164,9 @@ export const useVideoStore = create<VideoState>((set, get) => ({
   playbackSpeed: 1,
   defaultImageDuration: 5,
   pendingDuplicateConfirmation: null,
+  customTextStyles: [],
+  customFonts: [],
+  hasLoadedTextLibrary: false,
   
   setProject: (project) => {
     const current = get().project;
@@ -955,6 +972,92 @@ export const useVideoStore = create<VideoState>((set, get) => ({
       history: [],
       future: []
     });
+  },
+
+  loadCustomTextLibrary: () => {
+    if (get().hasLoadedTextLibrary || typeof window === 'undefined') return;
+    let loadedStyles: TextStylePreset[] = [];
+    let loadedFonts: CustomFontOption[] = [];
+
+    try {
+      const rawStyles = window.localStorage.getItem(CUSTOM_STYLES_STORAGE_KEY);
+      if (rawStyles) {
+        const parsed = JSON.parse(rawStyles);
+        if (Array.isArray(parsed)) loadedStyles = parsed;
+      }
+    } catch {
+      // ignore storage errors
+    }
+
+    try {
+      const rawFonts = window.localStorage.getItem(CUSTOM_FONTS_STORAGE_KEY);
+      if (rawFonts) {
+        const parsed = JSON.parse(rawFonts);
+        if (Array.isArray(parsed)) loadedFonts = parsed;
+      }
+    } catch {
+      // ignore storage errors
+    }
+
+    loadedFonts.forEach((font) => {
+      void registerCustomFontInBrowser(font);
+    });
+
+    set({
+      customTextStyles: loadedStyles,
+      customFonts: loadedFonts,
+      hasLoadedTextLibrary: true,
+    });
+  },
+
+  addCustomTextStyle: (preset) => {
+    const next = [...get().customTextStyles, { ...preset, isCustom: true }];
+    try {
+      window.localStorage.setItem(CUSTOM_STYLES_STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      // ignore storage errors
+    }
+    set({ customTextStyles: next });
+  },
+
+  removeCustomTextStyle: (id) => {
+    const next = get().customTextStyles.filter((s) => s.id !== id);
+    try {
+      window.localStorage.setItem(CUSTOM_STYLES_STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      // ignore storage errors
+    }
+    set({ customTextStyles: next });
+  },
+
+  addCustomFont: async (font) => {
+    await registerCustomFontInBrowser(font);
+    const existing = get().customFonts;
+    const alreadyExists = existing.some(
+      (f) => f.family.trim().toLowerCase() === font.family.trim().toLowerCase()
+    );
+    const next = alreadyExists
+      ? existing.map((f) =>
+          f.family.trim().toLowerCase() === font.family.trim().toLowerCase() ? font : f
+        )
+      : [...existing, font];
+
+    try {
+      window.localStorage.setItem(CUSTOM_FONTS_STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      // ignore storage errors
+    }
+    set({ customFonts: next });
+  },
+
+  removeCustomFont: (id) => {
+    const next = get().customFonts.filter((f) => f.id !== id);
+    try {
+      window.localStorage.setItem(CUSTOM_FONTS_STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      // ignore storage errors
+    }
+    set({ customFonts: next });
   },
 }));
 

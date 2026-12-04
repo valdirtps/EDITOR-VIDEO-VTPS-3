@@ -113,6 +113,37 @@ export interface Track {
 
 export type AspectRatioPreset = '16:9' | '9:16' | '1:1' | '4:5' | '21:9';
 
+export interface TextStyleConfig {
+  fontFamily: string;
+  fontWeight?: 'normal' | 'bold';
+  fontStyle?: 'normal' | 'italic';
+  textDecoration?: 'none' | 'underline';
+  textTransform?: 'none' | 'uppercase';
+  color: string;
+  strokeColor?: string;
+  strokeWidth?: number;
+  textShadow?: boolean;
+  textShadowColor?: string;
+  backgroundColor?: string;
+  letterSpacing?: number;
+}
+
+export interface TextStylePreset {
+  id: string;
+  label: string;
+  sample: string;
+  style: TextStyleConfig;
+  isCustom?: boolean;
+}
+
+export interface CustomFontOption {
+  id: string;
+  family: string;
+  tag: string;
+  source: 'google' | 'file' | 'system';
+  dataUrl?: string;
+}
+
 export interface Project {
   id: string;
   name: string;
