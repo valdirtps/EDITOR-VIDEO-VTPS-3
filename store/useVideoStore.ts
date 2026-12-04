@@ -1,7 +1,13 @@
 import { create } from 'zustand';
-import { Project, VideoClip, Track, MediaAsset, AspectRatioPreset, RANDOMIZABLE_TRANSITIONS, TransitionType } from '../types/video';
+import { Project, VideoClip, Track, MediaAsset, AspectRatioPreset, RANDOMIZABLE_TRANSITIONS, TransitionType, getAspectFitRect } from '../types/video';
 
 export type PerformanceMode = 'quality' | 'balanced' | 'economy';
+
+export interface PendingDuplicateConfirmation {
+  repeatedNames: string[];
+  allClips: VideoClip[];
+  onlyNewClips: VideoClip[];
+}
 
 interface VideoState {
   project: Project;
@@ -20,6 +26,8 @@ interface VideoState {
   audioScrubbing: boolean;
   performanceMode: PerformanceMode;
   playbackSpeed: number;
+  defaultImageDuration: number;
+  pendingDuplicateConfirmation: PendingDuplicateConfirmation | null;
   
   // Actions
   setProject: (project: Project) => void;
@@ -29,14 +37,21 @@ interface VideoState {
   removeAsset: (id: string) => void;
   
   addClip: (clip: VideoClip) => void;
+  requestAddClips: (allClips: VideoClip[], onlyNewClips?: VideoClip[]) => boolean;
+  resolveDuplicateConfirmation: (choice: 'all' | 'onlyNew' | 'cancel') => void;
   updateClip: (id: string, updates: Partial<VideoClip>, commitToHistory?: boolean) => void;
+  setClipDurationRipple: (clipId: string, newDuration: number, commitToHistory?: boolean) => void;
+  commitHistorySnapshot: (snapshot: Project) => void;
+  finalizeLeftTrimRipple: (clipId: string, initialStartTime: number, snapshotBeforeTrim: Project) => void;
+  applyImageDurationToAll: (duration: number, alsoSetDefault?: boolean) => void;
+  setDefaultImageDuration: (duration: number) => void;
   removeClip: (id: string) => void;
   splitClip: (clipId: string, splitTime?: number) => void;
   duplicateClip: (clipId: string) => void;
   trimClip: (id: string, newStartTime: number, newDuration: number, newOffset: number) => void;
   applyTransitionToAll: (transition: { in?: any, out?: any }) => void;
   applyRandomTransitions: (options?: { target?: 'in' | 'out' | 'both'; duration?: number }) => void;
-  insertAllAssets: (targetTrackId?: string) => void;
+  insertAllAssets: (targetTrackId?: string) => boolean;
   
   setSelectedClip: (id: string | null) => void;
   setCurrentTime: (time: number | ((prev: number) => number)) => void;
@@ -80,6 +95,43 @@ const DEFAULT_PROJECT: Project = {
 
 const MAX_HISTORY = 25;
 
+function rippleDeleteClips(clips: VideoClip[], idsToDelete: Set<string>): VideoClip[] {
+  const deletedList = clips
+    .filter((c) => idsToDelete.has(c.id))
+    .sort((a, b) => b.startTime - a.startTime);
+
+  let working = clips.filter((c) => !idsToDelete.has(c.id));
+
+  for (const deleted of deletedList) {
+    const sameTrack = working
+      .filter((c) => c.trackId === deleted.trackId)
+      .sort((a, b) => a.startTime - b.startTime);
+
+    const beforeClips = sameTrack.filter((c) => c.startTime < deleted.startTime);
+    const afterClips = sameTrack.filter((c) => c.startTime >= deleted.startTime);
+
+    if (afterClips.length === 0) continue;
+
+    const anchorEnd =
+      beforeClips.length > 0
+        ? Math.max(...beforeClips.map((c) => c.startTime + c.duration))
+        : 0;
+    const firstAfterStart = afterClips[0].startTime;
+    const shift = Math.max(0, firstAfterStart - anchorEnd);
+
+    if (shift > 0) {
+      const afterIds = new Set(afterClips.map((c) => c.id));
+      working = working.map((c) =>
+        afterIds.has(c.id)
+          ? { ...c, startTime: Math.max(0, c.startTime - shift) }
+          : c
+      );
+    }
+  }
+
+  return working;
+}
+
 export const useVideoStore = create<VideoState>((set, get) => ({
   project: DEFAULT_PROJECT,
   assets: [],
@@ -96,6 +148,8 @@ export const useVideoStore = create<VideoState>((set, get) => ({
   audioScrubbing: true,
   performanceMode: 'balanced',
   playbackSpeed: 1,
+  defaultImageDuration: 5,
+  pendingDuplicateConfirmation: null,
   
   setProject: (project) => {
     const current = get().project;
@@ -122,18 +176,38 @@ export const useVideoStore = create<VideoState>((set, get) => ({
       '21:9': { w: 2560, h: 1080 }
     };
     const { w, h } = resolutions[preset] || resolutions['16:9'];
-    const current = get().project;
-    set((state) => ({
+    const state = get();
+    const current = state.project;
+    const fittedClips = current.clips.map((clip) => {
+      if (clip.type !== 'video' && clip.type !== 'image') return clip;
+      const asset = state.assets.find((a) => a.id === clip.assetId);
+      const fitRect = getAspectFitRect(
+        asset?.width ?? clip.width,
+        asset?.height ?? clip.height,
+        w,
+        h
+      );
+      return {
+        ...clip,
+        x: fitRect.x,
+        y: fitRect.y,
+        width: fitRect.width,
+        height: fitRect.height,
+      };
+    });
+
+    set({
       history: [...state.history.slice(-MAX_HISTORY), current],
       future: [],
       project: {
-        ...state.project,
+        ...current,
         width: w,
         height: h,
         aspectRatioPreset: preset,
+        clips: fittedClips,
         lastModified: Date.now()
       }
-    }));
+    });
   },
 
   addAsset: (asset) => set((state) => ({ assets: [...state.assets, asset] })),
@@ -148,13 +222,25 @@ export const useVideoStore = create<VideoState>((set, get) => ({
       }
     }
     const current = get().project;
+    const idsToDelete = new Set(
+      current.clips.filter(c => c.assetId === id).map(c => c.id)
+    );
+    const updatedClips = rippleDeleteClips(current.clips, idsToDelete);
+    const maxClipEnd = updatedClips.length > 0
+      ? Math.max(...updatedClips.map(c => c.startTime + c.duration))
+      : 0;
+
     set((state) => ({ 
       history: [...state.history.slice(-MAX_HISTORY), current],
       future: [],
       assets: state.assets.filter(a => a.id !== id),
+      selectedClipId: state.selectedClipId && idsToDelete.has(state.selectedClipId) ? null : state.selectedClipId,
+      currentTime: Math.min(state.currentTime, maxClipEnd),
       project: {
         ...state.project,
-        clips: state.project.clips.filter(c => c.assetId !== id)
+        duration: Math.max(DEFAULT_PROJECT.duration, maxClipEnd + 5),
+        clips: updatedClips,
+        lastModified: Date.now()
       }
     }));
   },
@@ -174,6 +260,112 @@ export const useVideoStore = create<VideoState>((set, get) => ({
         lastModified: Date.now()
       }
     }));
+  },
+
+  requestAddClips: (allClips, onlyNewClipsArg) => {
+    if (allClips.length === 0) return false;
+    const state = get();
+    const { project, assets } = state;
+
+    const isClipRepeated = (clip: VideoClip) => {
+      const targetAsset = assets.find((a) => a.id === clip.assetId);
+      return project.clips.some((existing) => {
+        if (existing.assetId === clip.assetId && clip.assetId !== 'text-asset') {
+          return true;
+        }
+        if (targetAsset) {
+          const existingAsset = assets.find((a) => a.id === existing.assetId);
+          if (
+            existingAsset &&
+            existingAsset.type === targetAsset.type &&
+            existingAsset.name === targetAsset.name
+          ) {
+            return true;
+          }
+        }
+        return false;
+      });
+    };
+
+    const repeatedClips = allClips.filter(isClipRepeated);
+
+    if (repeatedClips.length === 0) {
+      const maxEnd = Math.max(
+        project.duration,
+        ...allClips.map((c) => c.startTime + c.duration + 5)
+      );
+      set({
+        history: [...state.history.slice(-MAX_HISTORY), project],
+        future: [],
+        selectedClipId: allClips[allClips.length - 1].id,
+        project: {
+          ...project,
+          duration: maxEnd,
+          clips: [...project.clips, ...allClips],
+          lastModified: Date.now()
+        }
+      });
+      return true;
+    }
+
+    const repeatedNames = Array.from(
+      new Set(
+        repeatedClips.map((c) => {
+          const a = assets.find((item) => item.id === c.assetId);
+          return a?.name || 'Mídia';
+        })
+      )
+    );
+
+    const onlyNewClips =
+      onlyNewClipsArg ?? allClips.filter((c) => !isClipRepeated(c));
+
+    set({
+      pendingDuplicateConfirmation: {
+        repeatedNames,
+        allClips,
+        onlyNewClips
+      }
+    });
+    return false;
+  },
+
+  resolveDuplicateConfirmation: (choice) => {
+    const state = get();
+    const pending = state.pendingDuplicateConfirmation;
+    if (!pending) return;
+
+    if (choice === 'cancel') {
+      set({ pendingDuplicateConfirmation: null });
+      return;
+    }
+
+    const clipsToInsert =
+      choice === 'onlyNew' ? pending.onlyNewClips : pending.allClips;
+
+    if (clipsToInsert.length === 0) {
+      set({ pendingDuplicateConfirmation: null });
+      return;
+    }
+
+    const current = state.project;
+    const maxEnd = Math.max(
+      current.duration,
+      ...clipsToInsert.map((c) => c.startTime + c.duration + 5)
+    );
+
+    set({
+      pendingDuplicateConfirmation: null,
+      history: [...state.history.slice(-MAX_HISTORY), current],
+      future: [],
+      selectedClipId: clipsToInsert[clipsToInsert.length - 1].id,
+      project: {
+        ...current,
+        duration: maxEnd,
+        clips: [...current.clips, ...clipsToInsert],
+        lastModified: Date.now()
+      }
+    });
   },
   
   updateClip: (id, updates, commitToHistory = true) => {
@@ -213,18 +405,200 @@ export const useVideoStore = create<VideoState>((set, get) => ({
       });
     }
   },
+
+  setDefaultImageDuration: (duration) => {
+    const clamped = Math.max(0.5, Math.min(300, Number.isFinite(duration) ? duration : 5));
+    set((state) => ({
+      defaultImageDuration: clamped,
+      assets: state.assets.map((a) =>
+        a.type === 'image' ? { ...a, duration: clamped } : a
+      ),
+    }));
+  },
+
+  setClipDurationRipple: (clipId, newDurationRaw, commitToHistory = true) => {
+    const state = get();
+    const current = state.project;
+    const target = current.clips.find((c) => c.id === clipId);
+    if (!target) return;
+
+    const clampedDuration = Math.max(0.2, Math.min(3600, Number.isFinite(newDurationRaw) ? newDurationRaw : target.duration));
+    const delta = clampedDuration - target.duration;
+
+    const updatedClips = current.clips.map((c) => {
+      if (c.id === clipId) {
+        return { ...c, duration: clampedDuration };
+      }
+      if (c.trackId === target.trackId && c.startTime > target.startTime) {
+        return { ...c, startTime: Math.max(0, c.startTime + delta) };
+      }
+      return c;
+    });
+
+    const maxClipEnd = updatedClips.length > 0
+      ? Math.max(...updatedClips.map((c) => c.startTime + c.duration))
+      : 0;
+
+    if (commitToHistory) {
+      set({
+        history: [...state.history.slice(-MAX_HISTORY), current],
+        future: [],
+        currentTime: Math.min(state.currentTime, maxClipEnd),
+        project: {
+          ...current,
+          duration: Math.max(DEFAULT_PROJECT.duration, maxClipEnd + 5),
+          clips: updatedClips,
+          lastModified: Date.now(),
+        },
+      });
+    } else {
+      set({
+        currentTime: Math.min(state.currentTime, maxClipEnd),
+        project: {
+          ...current,
+          duration: Math.max(DEFAULT_PROJECT.duration, maxClipEnd + 5),
+          clips: updatedClips,
+          lastModified: Date.now(),
+        },
+      });
+    }
+  },
+
+  commitHistorySnapshot: (snapshot) => {
+    set((state) => ({
+      history: [...state.history.slice(-MAX_HISTORY), snapshot],
+      future: [],
+    }));
+  },
+
+  finalizeLeftTrimRipple: (clipId, initialStartTime, snapshotBeforeTrim) => {
+    const state = get();
+    const current = state.project;
+    const target = current.clips.find((c) => c.id === clipId);
+    if (!target) return;
+
+    const sameTrack = current.clips
+      .filter((c) => c.trackId === target.trackId && c.id !== clipId)
+      .sort((a, b) => a.startTime - b.startTime);
+
+    const beforeClips = sameTrack.filter((c) => c.startTime < initialStartTime);
+    const anchorEnd =
+      beforeClips.length > 0
+        ? Math.max(...beforeClips.map((c) => c.startTime + c.duration))
+        : 0;
+
+    const shift = anchorEnd - target.startTime;
+
+    const updatedClips =
+      Math.abs(shift) > 0.0001
+        ? current.clips.map((c) => {
+            if (c.id === clipId) {
+              return { ...c, startTime: Math.max(0, anchorEnd) };
+            }
+            if (c.trackId === target.trackId && c.startTime > initialStartTime) {
+              return { ...c, startTime: Math.max(0, c.startTime + shift) };
+            }
+            return c;
+          })
+        : current.clips;
+
+    const maxClipEnd = updatedClips.length > 0
+      ? Math.max(...updatedClips.map((c) => c.startTime + c.duration))
+      : 0;
+
+    set({
+      history: [...state.history.slice(-MAX_HISTORY), snapshotBeforeTrim],
+      future: [],
+      currentTime: Math.min(state.currentTime, maxClipEnd),
+      project: {
+        ...current,
+        duration: Math.max(DEFAULT_PROJECT.duration, maxClipEnd + 5),
+        clips: updatedClips,
+        lastModified: Date.now(),
+      },
+    });
+  },
+
+  applyImageDurationToAll: (durationRaw, alsoSetDefault = true) => {
+    const state = get();
+    const current = state.project;
+    const clampedDuration = Math.max(0.5, Math.min(300, Number.isFinite(durationRaw) ? durationRaw : 5));
+
+    // Process each track independently sorted by startTime so subsequent clips ripple cleanly
+    const clipsByTrack = new Map<string, VideoClip[]>();
+    current.clips.forEach((clip) => {
+      const list = clipsByTrack.get(clip.trackId) || [];
+      list.push(clip);
+      clipsByTrack.set(clip.trackId, list);
+    });
+
+    const updatedClipsMap = new Map<string, VideoClip>();
+    clipsByTrack.forEach((trackClips) => {
+      const sorted = [...trackClips].sort((a, b) => a.startTime - b.startTime);
+      let cumulativeShift = 0;
+
+      sorted.forEach((clip) => {
+        const nextStartTime = Math.max(0, clip.startTime + cumulativeShift);
+        if (clip.type === 'image') {
+          const delta = clampedDuration - clip.duration;
+          cumulativeShift += delta;
+          updatedClipsMap.set(clip.id, {
+            ...clip,
+            startTime: nextStartTime,
+            duration: clampedDuration,
+          });
+        } else {
+          updatedClipsMap.set(clip.id, {
+            ...clip,
+            startTime: nextStartTime,
+          });
+        }
+      });
+    });
+
+    const updatedClips = current.clips.map((c) => updatedClipsMap.get(c.id) || c);
+    const maxClipEnd = updatedClips.length > 0
+      ? Math.max(...updatedClips.map((c) => c.startTime + c.duration))
+      : 0;
+
+    set({
+      history: [...state.history.slice(-MAX_HISTORY), current],
+      future: [],
+      defaultImageDuration: alsoSetDefault ? clampedDuration : state.defaultImageDuration,
+      assets: alsoSetDefault
+        ? state.assets.map((a) => (a.type === 'image' ? { ...a, duration: clampedDuration } : a))
+        : state.assets,
+      currentTime: Math.min(state.currentTime, maxClipEnd),
+      project: {
+        ...current,
+        duration: Math.max(DEFAULT_PROJECT.duration, maxClipEnd + 5),
+        clips: updatedClips,
+        lastModified: Date.now(),
+      },
+    });
+  },
   
   removeClip: (id) => {
     const current = get().project;
+    if (!current.clips.some(c => c.id === id)) return;
+
+    const updatedClips = rippleDeleteClips(current.clips, new Set([id]));
+    const maxClipEnd = updatedClips.length > 0
+      ? Math.max(...updatedClips.map(c => c.startTime + c.duration))
+      : 0;
+    const newDuration = Math.max(DEFAULT_PROJECT.duration, maxClipEnd + 5);
+
     set((state) => ({
       history: [...state.history.slice(-MAX_HISTORY), current],
       future: [],
       project: {
         ...state.project,
-        clips: state.project.clips.filter(c => c.id !== id),
+        duration: newDuration,
+        clips: updatedClips,
         lastModified: Date.now()
       },
-      selectedClipId: state.selectedClipId === id ? null : state.selectedClipId
+      selectedClipId: state.selectedClipId === id ? null : state.selectedClipId,
+      currentTime: Math.min(state.currentTime, maxClipEnd)
     }));
   },
 
@@ -385,7 +759,7 @@ export const useVideoStore = create<VideoState>((set, get) => ({
 
   insertAllAssets: (targetTrackId) => {
     const state = get();
-    if (state.assets.length === 0) return;
+    if (state.assets.length === 0) return false;
     const current = state.project;
     
     // Video track: use target or first video track or first track
@@ -395,73 +769,86 @@ export const useVideoStore = create<VideoState>((set, get) => ({
     const audioTrack = current.tracks.find(t => t.type === 'audio') || 
                        current.tracks[current.tracks.length - 1];
 
-    let currentVideoTime = 0;
-    let currentAudioTime = 0;
+    const buildSequentialClips = (assetList: MediaAsset[]) => {
+      let currentVideoTime = 0;
+      let currentAudioTime = 0;
 
-    const existingVideoClips = current.clips.filter(c => c.trackId === videoTrack.id);
-    if (existingVideoClips.length > 0) {
-      currentVideoTime = Math.max(...existingVideoClips.map(c => c.startTime + c.duration));
-    }
+      const existingVideoClips = current.clips.filter(c => c.trackId === videoTrack.id);
+      if (existingVideoClips.length > 0) {
+        currentVideoTime = Math.max(...existingVideoClips.map(c => c.startTime + c.duration));
+      }
 
-    const existingAudioClips = current.clips.filter(c => c.trackId === audioTrack.id);
-    if (existingAudioClips.length > 0) {
-      currentAudioTime = Math.max(...existingAudioClips.map(c => c.startTime + c.duration));
-    }
+      const existingAudioClips = current.clips.filter(c => c.trackId === audioTrack.id);
+      if (existingAudioClips.length > 0) {
+        currentAudioTime = Math.max(...existingAudioClips.map(c => c.startTime + c.duration));
+      }
 
-    const newClips: VideoClip[] = [];
+      return assetList.map((asset) => {
+        const isAudio = asset.type === 'audio';
+        const track = isAudio ? audioTrack : videoTrack;
+        const startTime = isAudio ? currentAudioTime : currentVideoTime;
+        const clipDuration =
+          asset.type === 'image' ? state.defaultImageDuration : (asset.duration || 5);
 
-    state.assets.forEach((asset) => {
-      const isAudio = asset.type === 'audio';
-      const track = isAudio ? audioTrack : videoTrack;
-      const startTime = isAudio ? currentAudioTime : currentVideoTime;
-      const clipDuration = asset.duration || 5;
+        if (isAudio) {
+          currentAudioTime += clipDuration;
+        } else {
+          currentVideoTime += clipDuration;
+        }
 
-      newClips.push({
-        id: crypto.randomUUID(),
-        assetId: asset.id,
-        type: asset.type,
-        startTime,
-        duration: clipDuration,
-        offset: 0,
-        trackId: track.id,
-        zIndex: isAudio ? 0 : 1,
-        x: 0,
-        y: 0,
-        width: current.width,
-        height: current.height,
-        scale: 1,
-        rotation: 0,
-        opacity: 1,
-        volume: 1,
-        speed: 1,
-        muted: false,
-        fadeIn: 0,
-        fadeOut: 0,
-        brightness: 1,
-        contrast: 1,
-        saturation: 1,
-        effects: []
+        const fitRect = getAspectFitRect(
+          asset.width,
+          asset.height,
+          current.width,
+          current.height
+        );
+
+        return {
+          id: crypto.randomUUID(),
+          assetId: asset.id,
+          type: asset.type,
+          startTime,
+          duration: clipDuration,
+          offset: 0,
+          trackId: track.id,
+          zIndex: isAudio ? 0 : 1,
+          x: fitRect.x,
+          y: fitRect.y,
+          width: fitRect.width,
+          height: fitRect.height,
+          scale: 1,
+          rotation: 0,
+          opacity: 1,
+          volume: 1,
+          speed: 1,
+          muted: false,
+          fadeIn: 0,
+          fadeOut: 0,
+          brightness: 1,
+          contrast: 1,
+          saturation: 1,
+          effects: []
+        } as VideoClip;
+      });
+    };
+
+    const isAssetAlreadyInTimeline = (asset: MediaAsset) =>
+      current.clips.some((existing) => {
+        if (existing.assetId === asset.id) return true;
+        const existingAsset = state.assets.find((a) => a.id === existing.assetId);
+        return (
+          existingAsset &&
+          existingAsset.type === asset.type &&
+          existingAsset.name === asset.name
+        );
       });
 
-      if (isAudio) {
-        currentAudioTime += clipDuration;
-      } else {
-        currentVideoTime += clipDuration;
-      }
-    });
+    const allClips = buildSequentialClips(state.assets);
+    const onlyNewClips = buildSequentialClips(
+      state.assets.filter((asset) => !isAssetAlreadyInTimeline(asset))
+    );
 
-    const maxEnd = Math.max(currentVideoTime, currentAudioTime, current.duration);
-
-    set({
-      history: [...state.history.slice(-MAX_HISTORY), current],
-      future: [],
-      project: {
-        ...current,
-        duration: Math.max(current.duration, maxEnd + 5),
-        clips: [...current.clips, ...newClips],
-        lastModified: Date.now()
-      }
-    });
+    return get().requestAddClips(allClips, onlyNewClips);
   },
   
   setSelectedClip: (id) => set({ selectedClipId: id }),

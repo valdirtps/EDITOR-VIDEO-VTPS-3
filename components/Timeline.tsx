@@ -24,10 +24,12 @@ import {
   VolumeX,
   Undo2,
   Redo2,
-  SplitSquareVertical
+  SplitSquareVertical,
+  Type,
+  Pencil
 } from 'lucide-react';
 import { useVideoStore } from '@/store/useVideoStore';
-import { Track, VideoClip, MediaType } from '@/types/video';
+import { Track, VideoClip, MediaType, getAspectFitRect } from '@/types/video';
 
 export function Timeline() {
   const { 
@@ -37,7 +39,8 @@ export function Timeline() {
     setCurrentTime, 
     zoomLevel, 
     setZoomLevel, 
-    addClip, 
+    addClip,
+    requestAddClips, 
     updateClip, 
     removeClip, 
     splitClip,
@@ -52,7 +55,8 @@ export function Timeline() {
     redo,
     history,
     future,
-    addTrack
+    addTrack,
+    defaultImageDuration
   } = useVideoStore();
 
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -88,6 +92,17 @@ export function Timeline() {
         if (selectedClipId) removeClip(selectedClipId);
       } else if (e.key === ' ') {
         e.preventDefault();
+        const mediaEnd = project.clips.length > 0
+          ? Math.max(...project.clips.map(c => c.startTime + c.duration))
+          : 0;
+        if (mediaEnd <= 0) {
+          setIsPlaying(false);
+          setCurrentTime(0);
+          return;
+        }
+        if (!isPlaying && currentTime >= mediaEnd - 0.01) {
+          setCurrentTime(0);
+        }
         setIsPlaying(!isPlaying);
       } else if ((e.key === 'c' || e.key === 'C') && !e.ctrlKey && !e.metaKey) {
         // Cut / Split at playhead
@@ -112,8 +127,11 @@ export function Timeline() {
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [selectedClipId, isPlaying, currentTime, project.clips, removeClip, setIsPlaying, splitClip, duplicateClip, undo, redo]);
+  }, [selectedClipId, isPlaying, currentTime, project.clips, removeClip, setCurrentTime, setIsPlaying, splitClip, duplicateClip, undo, redo]);
 
+  const mediaEnd = project.clips.length > 0
+    ? Math.max(...project.clips.map(c => c.startTime + c.duration))
+    : 0;
   const duration = Math.max(project.duration, 30);
   const pixelsPerSecond = zoomLevel;
   const totalWidth = duration * pixelsPerSecond;
@@ -125,7 +143,7 @@ export function Timeline() {
       const rect = scrollRef.current.getBoundingClientRect();
       const x = e.clientX - rect.left + scrollRef.current.scrollLeft;
       const time = x / pixelsPerSecond;
-      setCurrentTime(Math.min(duration, Math.max(0, time)));
+      setCurrentTime(Math.min(mediaEnd, Math.max(0, time)));
       setSelectedClip(null);
     }
   };
@@ -144,7 +162,7 @@ export function Timeline() {
     if (scrollRef.current) {
       const rect = scrollRef.current.getBoundingClientRect();
       const x = e.clientX - rect.left + scrollRef.current.scrollLeft;
-      const time = Math.max(0, Math.min(duration, x / pixelsPerSecond));
+      const time = Math.max(0, Math.min(mediaEnd, x / pixelsPerSecond));
       setCurrentTime(time);
     }
   };
@@ -171,54 +189,80 @@ export function Timeline() {
       ? droppedTrack
       : (project.tracks.find(t => t.type === 'audio') || project.tracks[project.tracks.length - 1]);
 
-    let currentVisualTime = dropStartTime;
-    let currentAudioTime = dropStartTime;
+    const buildDropClips = (list: typeof assetsToDrop) => {
+      let currentVisualTime = dropStartTime;
+      let currentAudioTime = dropStartTime;
 
-    assetsToDrop.forEach((asset) => {
-      const clipDuration = asset.duration || 5;
-      const isAudio = asset.type === 'audio';
-      const targetTrackId = allAssets
-        ? (isAudio ? defaultAudioTrack.id : defaultVideoTrack.id)
-        : trackId;
-      const startTime = allAssets
-        ? (isAudio ? currentAudioTime : currentVisualTime)
-        : currentVisualTime;
+      return list.map((asset) => {
+        const clipDuration =
+          asset.type === 'image' ? defaultImageDuration : (asset.duration || 5);
+        const isAudio = asset.type === 'audio';
+        const targetTrackId = allAssets
+          ? (isAudio ? defaultAudioTrack.id : defaultVideoTrack.id)
+          : trackId;
+        const startTime = allAssets
+          ? (isAudio ? currentAudioTime : currentVisualTime)
+          : currentVisualTime;
 
-      const id = crypto.randomUUID();
-      const newClip: VideoClip = {
-        id,
-        assetId: asset.id,
-        type: asset.type,
-        startTime,
-        duration: clipDuration,
-        offset: 0,
-        trackId: targetTrackId,
-        zIndex: isAudio ? 0 : 1,
-        x: 0,
-        y: 0,
-        width: project.width,
-        height: project.height,
-        scale: 1,
-        rotation: 0,
-        opacity: 1,
-        volume: 1,
-        speed: 1,
-        muted: false,
-        fadeIn: 0,
-        fadeOut: 0,
-        brightness: 1,
-        contrast: 1,
-        saturation: 1,
-        effects: []
-      };
-      
-      addClip(newClip);
-      if (allAssets && isAudio) {
-        currentAudioTime += clipDuration;
-      } else {
-        currentVisualTime += clipDuration;
-      }
-    });
+        if (allAssets && isAudio) {
+          currentAudioTime += clipDuration;
+        } else {
+          currentVisualTime += clipDuration;
+        }
+
+        const fitRect = getAspectFitRect(
+          asset.width,
+          asset.height,
+          project.width,
+          project.height
+        );
+
+        return {
+          id: crypto.randomUUID(),
+          assetId: asset.id,
+          type: asset.type,
+          startTime,
+          duration: clipDuration,
+          offset: 0,
+          trackId: targetTrackId,
+          zIndex: isAudio ? 0 : 1,
+          x: fitRect.x,
+          y: fitRect.y,
+          width: fitRect.width,
+          height: fitRect.height,
+          scale: 1,
+          rotation: 0,
+          opacity: 1,
+          volume: 1,
+          speed: 1,
+          muted: false,
+          fadeIn: 0,
+          fadeOut: 0,
+          brightness: 1,
+          contrast: 1,
+          saturation: 1,
+          effects: []
+        } as VideoClip;
+      });
+    };
+
+    const isAssetAlreadyInTimeline = (asset: (typeof assetsToDrop)[number]) =>
+      project.clips.some((existing) => {
+        if (existing.assetId === asset.id) return true;
+        const existingAsset = assets.find((a) => a.id === existing.assetId);
+        return (
+          existingAsset &&
+          existingAsset.type === asset.type &&
+          existingAsset.name === asset.name
+        );
+      });
+
+    const allDroppedClips = buildDropClips(assetsToDrop);
+    const onlyNewDroppedClips = buildDropClips(
+      assetsToDrop.filter((asset) => !isAssetAlreadyInTimeline(asset))
+    );
+
+    requestAddClips(allDroppedClips, onlyNewDroppedClips);
   };
 
   const zoomToFit = () => {
@@ -250,6 +294,63 @@ export function Timeline() {
       locked: false,
       visible: true
     });
+  };
+
+  const handleInsertTextClip = (targetTrackId?: string) => {
+    const textTrack =
+      (targetTrackId && project.tracks.find(t => t.id === targetTrackId)) ||
+      project.tracks.find(t => t.type === 'text') ||
+      project.tracks[0];
+    if (!textTrack) return;
+
+    const trackClips = project.clips.filter(c => c.trackId === textTrack.id);
+    const desiredDuration = 5;
+    const playheadCollides = trackClips.some(
+      c => currentTime < c.startTime + c.duration && currentTime + desiredDuration > c.startTime
+    );
+    const startTime =
+      trackClips.length === 0
+        ? currentTime
+        : playheadCollides
+          ? Math.max(...trackClips.map(c => c.startTime + c.duration))
+          : currentTime;
+
+    const newId = crypto.randomUUID();
+    addClip({
+      id: newId,
+      assetId: 'text-asset',
+      type: 'text',
+      startTime,
+      duration: desiredDuration,
+      offset: 0,
+      trackId: textTrack.id,
+      zIndex: 10,
+      x: project.width * 0.1,
+      y: project.height * 0.4,
+      width: project.width * 0.8,
+      height: 120,
+      scale: 1,
+      rotation: 0,
+      opacity: 1,
+      volume: 1,
+      speed: 1,
+      muted: false,
+      fadeIn: 0,
+      fadeOut: 0,
+      brightness: 1,
+      contrast: 1,
+      saturation: 1,
+      text: 'Seu texto aqui',
+      fontSize: 64,
+      fontFamily: 'Plus Jakarta Sans',
+      color: '#ffffff',
+      textAlign: 'center',
+      effects: []
+    });
+
+    setSelectedClip(newId);
+    setCurrentTime(startTime);
+    window.dispatchEvent(new CustomEvent('vtps-open-text-tab'));
   };
 
   const formatTooltipTime = (sec: number) => {
@@ -317,6 +418,19 @@ export function Timeline() {
             disabled={!selectedClipId}
             title="Ir para o início do clipe selecionado"
           />
+
+          <div className="h-4 w-px bg-zinc-800 mx-1" />
+
+          {/* Quick Add Text Clip */}
+          <button
+            type="button"
+            onClick={() => handleInsertTextClip()}
+            className="flex items-center gap-1 px-2 py-1 rounded bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 hover:text-amber-200 border border-amber-500/35 text-xs font-bold transition-colors cursor-pointer"
+            title="Inserir novo texto na linha do tempo"
+          >
+            <Type size={13} />
+            <span>+ Texto</span>
+          </button>
 
           <div className="h-4 w-px bg-zinc-800 mx-1" />
 
@@ -405,7 +519,7 @@ export function Timeline() {
 
       <div className="flex-1 flex overflow-hidden">
         {/* Track Headers Panel */}
-        <div className="w-56 flex flex-col bg-zinc-900 border-r border-zinc-800 z-20 shadow-lg shrink-0">
+        <div className="w-60 flex flex-col bg-zinc-900 border-r border-zinc-800 z-20 shadow-lg shrink-0">
           <div className="h-8 shrink-0 border-b border-zinc-800 flex items-center justify-between px-3 text-xs text-zinc-300 font-bold uppercase tracking-wider bg-zinc-950/60">
             <span>Trilhas</span>
             <span className="font-mono text-zinc-400 font-medium">{project.tracks.length}</span>
@@ -417,7 +531,11 @@ export function Timeline() {
             className="flex-1 overflow-y-auto timeline-scrollbar py-1"
           >
             {project.tracks.map((track) => (
-              <TrackHeader key={track.id} track={track} />
+              <TrackHeader
+                key={track.id}
+                track={track}
+                onAddText={track.type === 'text' ? () => handleInsertTextClip(track.id) : undefined}
+              />
             ))}
           </div>
         </div>
@@ -553,7 +671,7 @@ function ToolbarButton({
   );
 }
 
-function TrackHeader({ track }: { track: Track }) {
+function TrackHeader({ track, onAddText }: { track: Track; onAddText?: () => void }) {
   const { updateTrack } = useVideoStore();
 
   const getTrackColorBadge = (type: MediaType) => {
@@ -567,15 +685,27 @@ function TrackHeader({ track }: { track: Track }) {
 
   return (
     <div className="h-14 border-b border-zinc-800/80 flex flex-col justify-center px-3.5 gap-1 bg-zinc-900/60 hover:bg-zinc-900 transition-colors">
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between gap-1.5">
         <div className="flex items-center gap-2 min-w-0">
-          <span className={`text-[11px] font-bold px-1.5 py-0.5 rounded uppercase border ${getTrackColorBadge(track.type)}`}>
+          <span className={`text-[11px] font-bold px-1.5 py-0.5 rounded uppercase border shrink-0 ${getTrackColorBadge(track.type)}`}>
             {track.type.slice(0, 3)}
           </span>
           <span className="text-sm font-semibold text-zinc-100 truncate">{track.name}</span>
         </div>
 
         <div className="flex items-center gap-1 shrink-0">
+          {onAddText && (
+            <button
+              type="button"
+              onClick={onAddText}
+              className="flex items-center gap-0.5 px-1.5 py-1 rounded bg-amber-500/20 hover:bg-amber-500/35 text-amber-300 hover:text-white border border-amber-500/40 text-[10px] font-bold transition-colors cursor-pointer"
+              title="Escrever e inserir novo texto nesta trilha"
+            >
+              <Plus size={11} />
+              <span>Texto</span>
+            </button>
+          )}
+
           {(track.type === 'video' || track.type === 'audio') && (
             <button
               onClick={() => updateTrack(track.id, { muted: !track.muted })}
@@ -619,18 +749,46 @@ function TimelineClip({
   isSelected: boolean; 
   onClick: () => void;
 }) {
-  const { updateClip, assets, project, setSelectedClip, isSnappingEnabled } = useVideoStore();
+  const {
+    updateClip,
+    setClipDurationRipple,
+    commitHistorySnapshot,
+    finalizeLeftTrimRipple,
+    assets,
+    project,
+    setSelectedClip,
+    setCurrentTime,
+    isSnappingEnabled,
+  } = useVideoStore();
   const asset = assets.find(a => a.id === clip.assetId);
   const [isDragging, setIsDragging] = useState(false);
+  const [isEditingText, setIsEditingText] = useState(false);
+  const inlineTextRef = useRef<HTMLInputElement>(null);
+  const textEditSnapshotRef = useRef(project);
   const startDragX = useRef(0);
   const startClipTime = useRef(0);
   const hasMoved = useRef(false);
-  const wasSelectedOnMouseDown = useRef(false);
+
+  const openInlineTextEditor = () => {
+    if (clip.type !== 'text') return;
+    textEditSnapshotRef.current = useVideoStore.getState().project;
+    setSelectedClip(clip.id);
+    setCurrentTime(clip.startTime);
+    setIsEditingText(true);
+    setTimeout(() => {
+      inlineTextRef.current?.focus();
+      inlineTextRef.current?.select();
+    }, 20);
+  };
+
+  const finishInlineTextEdit = () => {
+    setIsEditingText(false);
+    commitHistorySnapshot(textEditSnapshotRef.current);
+  };
 
   // Moving clip on timeline
   const handleMouseDown = (e: React.MouseEvent) => {
     e.stopPropagation();
-    wasSelectedOnMouseDown.current = isSelected;
     
     if (!isSelected) {
       onClick();
@@ -693,13 +851,14 @@ function TimelineClip({
     window.addEventListener('mouseup', handleMouseUp);
   };
 
-  // Trimming Left Edge (start time & offset)
+  // Trimming Left Edge (start time & offset) with automatic ripple gap closure on release
   const handleTrimLeft = (e: React.MouseEvent) => {
     e.stopPropagation();
     const startX = e.clientX;
     const initialStartTime = clip.startTime;
     const initialDuration = clip.duration;
     const initialOffset = clip.offset;
+    const snapshotBeforeTrim = useVideoStore.getState().project;
 
     const handleMouseMove = (moveEvent: MouseEvent) => {
       const deltaSec = (moveEvent.clientX - startX) / pixelsPerSecond;
@@ -720,32 +879,31 @@ function TimelineClip({
     const handleMouseUp = () => {
       window.removeEventListener('mousemove', handleMouseMove);
       window.removeEventListener('mouseup', handleMouseUp);
-      updateClip(clip.id, {}, true);
+      finalizeLeftTrimRipple(clip.id, initialStartTime, snapshotBeforeTrim);
     };
 
     window.addEventListener('mousemove', handleMouseMove);
     window.addEventListener('mouseup', handleMouseUp);
   };
 
-  // Trimming Right Edge (duration)
+  // Trimming Right Edge (duration) with live ripple adjustment of subsequent clips
   const handleTrimRight = (e: React.MouseEvent) => {
     e.stopPropagation();
     const startX = e.clientX;
     const initialDuration = clip.duration;
+    const snapshotBeforeTrim = useVideoStore.getState().project;
 
     const handleMouseMove = (moveEvent: MouseEvent) => {
       const deltaSec = (moveEvent.clientX - startX) / pixelsPerSecond;
       const newDuration = Math.max(0.2, initialDuration + deltaSec);
 
-      updateClip(clip.id, {
-        duration: newDuration
-      }, false);
+      setClipDurationRipple(clip.id, newDuration, false);
     };
 
     const handleMouseUp = () => {
       window.removeEventListener('mousemove', handleMouseMove);
       window.removeEventListener('mouseup', handleMouseUp);
-      updateClip(clip.id, {}, true);
+      commitHistorySnapshot(snapshotBeforeTrim);
     };
 
     window.addEventListener('mousemove', handleMouseMove);
@@ -754,8 +912,9 @@ function TimelineClip({
 
   const handleClick = (e: React.MouseEvent) => {
     e.stopPropagation();
-    if (wasSelectedOnMouseDown.current && !hasMoved.current) {
-      setSelectedClip(null);
+    if (!hasMoved.current) {
+      setSelectedClip(clip.id);
+      setCurrentTime(clip.startTime);
     }
   };
 
@@ -780,10 +939,19 @@ function TimelineClip({
   const isClipMuted = Boolean(clip.muted) || clip.volume === 0;
   const volumePercent = Math.round(clip.volume * 100);
 
+  const hasTransIn = Boolean(clip.transitionIn && clip.transitionIn.type !== 'none');
+  const hasTransOut = Boolean(clip.transitionOut && clip.transitionOut.type !== 'none');
+
   return (
     <div 
       onMouseDown={handleMouseDown}
       onClick={handleClick}
+      onDoubleClick={(e) => {
+        if (clip.type === 'text') {
+          e.stopPropagation();
+          openInlineTextEditor();
+        }
+      }}
       className={`absolute top-1.5 h-11 rounded-md border flex flex-col overflow-hidden transition-all duration-75 cursor-grab active:cursor-grabbing ${getClipTypeStyle()} ${
         isDragging ? 'opacity-85 scale-[0.98]' : ''
       }`}
@@ -792,20 +960,62 @@ function TimelineClip({
         width: clipWidth 
       }}
     >
-      <div className={`flex-1 flex items-center gap-1.5 overflow-hidden relative ${isSelected ? 'px-3' : 'px-2.5'}`}>
+      <div
+        className={`flex-1 flex items-center gap-1.5 overflow-hidden relative ${
+          hasTransIn ? 'pl-6' : isSelected ? 'pl-3' : 'pl-2.5'
+        } ${hasTransOut ? 'pr-6' : isSelected ? 'pr-3' : 'pr-2.5'}`}
+      >
         {clip.type === 'video' ? (
           <Scissors size={12} className="shrink-0 text-blue-400" />
         ) : clip.type === 'audio' ? (
           <Volume2 size={12} className="shrink-0 text-emerald-400" />
         ) : clip.type === 'text' ? (
-          <span className="text-xs font-bold text-amber-400">T</span>
+          <span className="text-xs font-bold text-amber-400 shrink-0">T</span>
         ) : (
           <ImageIcon size={12} className="shrink-0 text-zinc-400" />
         )}
 
-        <span className="text-xs font-semibold truncate text-zinc-100 min-w-0 flex-1">
-          {clip.type === 'text' ? (clip.text || 'Texto') : (asset?.name || 'Clipe')}
-        </span>
+        {clip.type === 'text' && isEditingText ? (
+          <input
+            ref={inlineTextRef}
+            type="text"
+            value={clip.text || ''}
+            onMouseDown={(e) => e.stopPropagation()}
+            onClick={(e) => e.stopPropagation()}
+            onChange={(e) => updateClip(clip.id, { text: e.target.value }, false)}
+            onBlur={finishInlineTextEdit}
+            onKeyDown={(e) => {
+              e.stopPropagation();
+              if (e.key === 'Enter' || e.key === 'Escape') {
+                finishInlineTextEdit();
+              }
+            }}
+            placeholder="Digite o texto..."
+            className="flex-1 min-w-[60px] bg-zinc-950 text-white text-xs font-semibold px-1.5 py-0.5 rounded border border-amber-400 outline-none z-20"
+          />
+        ) : (
+          <span className="text-xs font-semibold truncate text-zinc-100 min-w-0 flex-1">
+            {clip.type === 'text' ? (clip.text || 'Texto') : (asset?.name || 'Clipe')}
+          </span>
+        )}
+
+        {/* Inline Edit Button for Text Clips */}
+        {clip.type === 'text' && !isEditingText && clipWidth >= 70 && (
+          <button
+            type="button"
+            onMouseDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation();
+              openInlineTextEditor();
+              window.dispatchEvent(new CustomEvent('vtps-open-text-tab'));
+            }}
+            className="flex items-center gap-1 shrink-0 bg-zinc-950/80 hover:bg-amber-500/25 border border-amber-500/40 text-amber-200 hover:text-white rounded px-1.5 py-0.5 z-10 text-[10px] font-bold cursor-pointer transition-colors"
+            title="Clique para escrever ou editar o texto"
+          >
+            <Pencil size={10} />
+            {clipWidth >= 120 && <span>Editar</span>}
+          </button>
+        )}
 
         {/* Inline Video/Audio Volume & Mute Control */}
         {hasAudioControls && clipWidth >= 88 && (
@@ -864,6 +1074,17 @@ function TimelineClip({
             >
               {isClipMuted ? 'Mudo' : `${volumePercent}%`}
             </button>
+          </div>
+        )}
+
+        {/* Inline Image Duration Pill */}
+        {clip.type === 'image' && clipWidth >= 72 && (
+          <div
+            className="flex items-center gap-1 shrink-0 bg-zinc-950/75 border border-zinc-700/70 rounded px-1.5 py-0.5 z-10 text-[10px] font-mono font-bold tabular-nums text-zinc-200"
+            title={`Duração da imagem: ${Number(clip.duration.toFixed(1))}s (clique para ajustar no painel direito)`}
+          >
+            <Timer size={10} className="text-blue-400" />
+            <span>{Number(clip.duration.toFixed(1))}s</span>
           </div>
         )}
         

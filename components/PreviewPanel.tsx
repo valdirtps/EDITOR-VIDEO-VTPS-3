@@ -87,6 +87,10 @@ export function PreviewPanel() {
     };
   }, [project.width, project.height]);
 
+  const mediaEnd = project.clips.length > 0
+    ? Math.max(...project.clips.map(c => c.startTime + c.duration))
+    : 0;
+
   // Handle Playback Loop
   useEffect(() => {
     let requestRef: number;
@@ -98,17 +102,18 @@ export function PreviewPanel() {
         lastTime = now;
         
         setCurrentTime((prev) => {
-          const nextTime = prev + deltaTime;
-          const projectEnd = project.clips.length > 0 
-            ? Math.max(...project.clips.map(c => c.startTime + c.duration), project.duration)
-            : project.duration;
+          if (mediaEnd <= 0) {
+            setIsPlaying(false);
+            return 0;
+          }
 
-          if (nextTime >= projectEnd) {
+          const nextTime = prev + deltaTime;
+          if (nextTime >= mediaEnd) {
             if (isLooping) {
               return 0;
             } else {
               setIsPlaying(false);
-              return projectEnd;
+              return mediaEnd;
             }
           }
           return nextTime;
@@ -124,7 +129,7 @@ export function PreviewPanel() {
     }
 
     return () => cancelAnimationFrame(requestRef);
-  }, [isPlaying, project.duration, project.clips, playbackSpeed, isLooping, setCurrentTime, setIsPlaying]);
+  }, [isPlaying, mediaEnd, playbackSpeed, isLooping, setCurrentTime, setIsPlaying]);
 
   const trackMap = new Map(project.tracks.map(t => [t.id, t]));
   const visibleClips = project.clips
@@ -148,7 +153,7 @@ export function PreviewPanel() {
 
   const stepFrame = (frames: number) => {
     const frameDuration = 1 / project.fps;
-    setCurrentTime((t) => Math.max(0, Math.min(project.duration, t + frames * frameDuration)));
+    setCurrentTime((t) => Math.max(0, Math.min(mediaEnd, t + frames * frameDuration)));
   };
 
   const jumpToStart = () => {
@@ -156,10 +161,19 @@ export function PreviewPanel() {
   };
 
   const jumpToEnd = () => {
-    const actualEnd = project.clips.length > 0 
-      ? Math.max(...project.clips.map(c => c.startTime + c.duration))
-      : project.duration;
-    setCurrentTime(actualEnd);
+    setCurrentTime(mediaEnd);
+  };
+
+  const handleTogglePlay = () => {
+    if (mediaEnd <= 0) {
+      setIsPlaying(false);
+      setCurrentTime(0);
+      return;
+    }
+    if (!isPlaying && currentTime >= mediaEnd - 0.01) {
+      setCurrentTime(0);
+    }
+    setIsPlaying(!isPlaying);
   };
 
   const toggleFullscreen = () => {
@@ -322,7 +336,7 @@ export function PreviewPanel() {
             {formatTime(currentTime)}
           </div>
           <span className="text-[11px] text-zinc-400 font-mono font-medium">
-            / {formatTime(project.duration)}
+            / {formatTime(mediaEnd)}
           </span>
         </div>
         
@@ -345,7 +359,7 @@ export function PreviewPanel() {
           </button>
           
           <button 
-            onClick={() => setIsPlaying(!isPlaying)}
+            onClick={handleTogglePlay}
             className={`w-9 h-9 flex items-center justify-center rounded-full transition-all shadow-md active:scale-95 cursor-pointer ${
               isPlaying 
                 ? 'bg-amber-500 hover:bg-amber-400 text-black' 
@@ -472,7 +486,7 @@ function KonvaClip({
   isPlaying,
   playbackSpeed,
 }: KonvaClipProps) {
-  const { assets } = useVideoStore();
+  const { assets, setSelectedClip, updateClip } = useVideoStore();
   const asset = assets.find(a => a.id === clip.assetId);
   const assetId = asset?.id;
   const assetUrl = asset?.url;
@@ -481,8 +495,20 @@ function KonvaClip({
   const [mediaElement, setMediaElement] = useState<HTMLImageElement | HTMLVideoElement | null>(null);
   const mediaRef = useRef<HTMLVideoElement | HTMLAudioElement | null>(null);
   const imageRef = useRef<any>(null);
+  const textRef = useRef<any>(null);
   const gainNodeRef = useRef<GainNode | null>(null);
   const sourceNodeRef = useRef<MediaElementAudioSourceNode | null>(null);
+
+  useEffect(() => {
+    if (clip.type !== 'text' || typeof document === 'undefined' || !('fonts' in document)) return;
+    const family = clip.fontFamily || 'Plus Jakarta Sans';
+    const weight = clip.fontWeight === 'bold' ? '700' : '400';
+    const style = clip.fontStyle === 'italic' ? 'italic' : 'normal';
+    const fontSpec = `${style} ${weight} ${clip.fontSize || 48}px "${family}"`;
+    document.fonts.load(fontSpec).then(() => {
+      textRef.current?.getLayer()?.batchDraw();
+    }).catch(() => {});
+  }, [clip.type, clip.fontFamily, clip.fontWeight, clip.fontStyle, clip.fontSize]);
 
   const latestStateRef = useRef({
     currentTime,
@@ -909,19 +935,81 @@ function KonvaClip({
   if (!isActive) return null;
 
   if (clip.type === 'text') {
+    const rawText = clip.text || 'Texto';
+    const displayText = clip.textTransform === 'uppercase' ? rawText.toUpperCase() : rawText;
+    const isBold = clip.fontWeight === 'bold';
+    const isItalic = clip.fontStyle === 'italic';
+    const konvaFontStyle =
+      isBold && isItalic ? 'bold italic' : isBold ? 'bold' : isItalic ? 'italic' : 'normal';
+    const boxWidth = Math.max(120, clip.width || 640);
+    const boxHeight = Math.max(48, clip.height || 120);
+    const hasShadow = Boolean(clip.textShadow);
+    const strokeWidth = clip.strokeWidth ?? 0;
+
     return (
-      <KonvaText 
-        text={clip.text || 'Texto'}
+      <Group
         x={currentX}
         y={currentY}
-        fontSize={clip.fontSize || 48}
-        fontFamily={clip.fontFamily || 'Plus Jakarta Sans'}
-        fill={clip.color || '#ffffff'}
-        opacity={currentOpacity}
         rotation={clip.rotation || 0}
-        align={clip.textAlign || 'center'}
+        scaleX={currentScale}
+        scaleY={currentScale}
+        opacity={currentOpacity}
         draggable
-      />
+        onClick={() => {
+          setSelectedClip(clip.id);
+          window.dispatchEvent(new CustomEvent('vtps-open-text-tab'));
+        }}
+        onTap={() => {
+          setSelectedClip(clip.id);
+          window.dispatchEvent(new CustomEvent('vtps-open-text-tab'));
+        }}
+        onDblClick={() => {
+          setSelectedClip(clip.id);
+          window.dispatchEvent(new CustomEvent('vtps-open-text-tab'));
+        }}
+        onDblTap={() => {
+          setSelectedClip(clip.id);
+          window.dispatchEvent(new CustomEvent('vtps-open-text-tab'));
+        }}
+        onDragEnd={(e) => {
+          updateClip(clip.id, { x: e.target.x(), y: e.target.y() });
+        }}
+      >
+        {clip.backgroundColor && (
+          <Rect
+            x={0}
+            y={0}
+            width={boxWidth}
+            height={boxHeight}
+            fill={clip.backgroundColor}
+            cornerRadius={14}
+            opacity={0.85}
+          />
+        )}
+        <KonvaText
+          ref={textRef}
+          text={displayText}
+          x={0}
+          y={0}
+          width={boxWidth}
+          padding={clip.backgroundColor ? 16 : 0}
+          fontSize={clip.fontSize || 48}
+          fontFamily={clip.fontFamily || 'Plus Jakarta Sans'}
+          fontStyle={konvaFontStyle}
+          textDecoration={clip.textDecoration === 'underline' ? 'underline' : ''}
+          letterSpacing={clip.letterSpacing ?? 0}
+          fill={clip.color || '#ffffff'}
+          stroke={strokeWidth > 0 ? (clip.strokeColor || '#000000') : undefined}
+          strokeWidth={strokeWidth}
+          fillAfterStrokeEnabled={true}
+          shadowEnabled={hasShadow}
+          shadowColor={clip.textShadowColor || 'rgba(0,0,0,0.85)'}
+          shadowBlur={hasShadow ? 12 : 0}
+          shadowOffsetX={hasShadow ? 3 : 0}
+          shadowOffsetY={hasShadow ? 4 : 0}
+          align={clip.textAlign || 'center'}
+        />
+      </Group>
     );
   }
 

@@ -188,19 +188,43 @@ export function PropertiesPanel() {
     setIsPlaying,
     performanceMode,
     setPerformanceMode,
-    setAspectRatio
+    setAspectRatio,
+    defaultImageDuration,
+    setDefaultImageDuration,
+    setClipDurationRipple,
+    applyImageDurationToAll
   } = useVideoStore();
 
   const selectedClip = project.clips.find(c => c.id === selectedClipId);
   const [globalTransOut, setGlobalTransOut] = useState<TransitionType | 'random'>('crossfade');
-  const [activeTab, setActiveTab] = useState<'transform' | 'transitions' | 'media' | 'color' | 'text'>('transform');
+  const [tabState, setTabState] = useState<{
+    clipId: string | null;
+    tab: 'transform' | 'transitions' | 'media' | 'color' | 'text';
+  }>({ clipId: null, tab: 'transform' });
+  const textInputRef = useRef<HTMLTextAreaElement>(null);
+  const imageClipsCount = project.clips.filter(c => c.type === 'image').length;
+
+  const setActiveTab = (tab: 'transform' | 'transitions' | 'media' | 'color' | 'text') => {
+    setTabState({ clipId: useVideoStore.getState().selectedClipId, tab });
+  };
 
   useEffect(() => {
     const handleOpenAudioTab = () => {
-      setActiveTab('media');
+      setTabState({ clipId: useVideoStore.getState().selectedClipId, tab: 'media' });
+    };
+    const handleOpenTextTab = () => {
+      setTabState({ clipId: useVideoStore.getState().selectedClipId, tab: 'text' });
+      setTimeout(() => {
+        textInputRef.current?.focus();
+        textInputRef.current?.select();
+      }, 40);
     };
     window.addEventListener('vtps-open-audio-tab', handleOpenAudioTab);
-    return () => window.removeEventListener('vtps-open-audio-tab', handleOpenAudioTab);
+    window.addEventListener('vtps-open-text-tab', handleOpenTextTab);
+    return () => {
+      window.removeEventListener('vtps-open-audio-tab', handleOpenAudioTab);
+      window.removeEventListener('vtps-open-text-tab', handleOpenTextTab);
+    };
   }, []);
 
   const triggerPreview = (time: number) => {
@@ -235,7 +259,11 @@ export function PropertiesPanel() {
               </div>
               <div className="flex justify-between items-center">
                 <span className="text-zinc-400 font-medium">Duração Total</span>
-                <span className="text-white font-mono font-bold">{Math.round(project.duration)}s</span>
+                <span className="text-white font-mono font-bold">
+                  {project.clips.length > 0
+                    ? `${Number(Math.max(...project.clips.map(c => c.startTime + c.duration)).toFixed(1))}s`
+                    : '0s'}
+                </span>
               </div>
               <div className="flex justify-between items-center">
                 <span className="text-zinc-400 font-medium">Total de Clipes</span>
@@ -301,6 +329,67 @@ export function PropertiesPanel() {
                   : performanceMode === 'balanced'
                     ? 'Otimiza o uso de RAM e aceleração por hardware GPU sem perder nitidez.'
                     : 'Economiza bateria e reduz ciclos de CPU durante scrub na timeline.'}
+              </p>
+            </div>
+          </PropertySection>
+
+          {/* Image Duration Controls (Global & Default) */}
+          <PropertySection title="Tempo das Imagens (Duração)" icon={<Timer size={15} />}>
+            <div className="space-y-3 bg-zinc-950/60 p-3.5 rounded-lg border border-zinc-800/80">
+              <SliderField
+                label="Duração Padrão (segundos)"
+                value={defaultImageDuration}
+                min={0.5}
+                max={30}
+                step={0.5}
+                formatValue={(v) => `${Number(v.toFixed(1))}s`}
+                onChange={(val) => setDefaultImageDuration(val)}
+              />
+
+              <div className="grid grid-cols-5 gap-1">
+                {[2, 3, 5, 8, 10].map((sec) => (
+                  <button
+                    key={sec}
+                    type="button"
+                    onClick={() => setDefaultImageDuration(sec)}
+                    className={`py-1 rounded text-[11px] font-semibold transition-colors border cursor-pointer ${
+                      Math.abs(defaultImageDuration - sec) < 0.05
+                        ? 'bg-blue-600 border-blue-500 text-white'
+                        : 'bg-zinc-900 border-zinc-800 text-zinc-300 hover:bg-zinc-800 hover:text-white'
+                    }`}
+                  >
+                    {sec}s
+                  </button>
+                ))}
+              </div>
+
+              <InputField
+                label="Tempo exato (segundos)"
+                value={Number(defaultImageDuration.toFixed(1))}
+                step={0.5}
+                onChange={(val) => {
+                  const parsed = parseFloat(val);
+                  if (!Number.isNaN(parsed)) {
+                    setDefaultImageDuration(parsed);
+                  }
+                }}
+              />
+
+              <button
+                type="button"
+                onClick={() => applyImageDurationToAll(defaultImageDuration, true)}
+                disabled={imageClipsCount === 0}
+                className="w-full bg-blue-600 hover:bg-blue-500 disabled:bg-zinc-800 disabled:text-zinc-500 text-white text-xs font-bold py-2 px-3 rounded-md transition-colors flex items-center justify-center gap-2 shadow-sm cursor-pointer disabled:cursor-not-allowed"
+              >
+                <Timer size={13} />
+                <span>
+                  {imageClipsCount > 0
+                    ? `Aplicar ${Number(defaultImageDuration.toFixed(1))}s em Todas as Imagens (${imageClipsCount})`
+                    : 'Aplicar a Todas as Imagens (0 na linha)'}
+                </span>
+              </button>
+              <p className="text-[11px] text-zinc-400 leading-relaxed">
+                Define o tempo de exibição das novas fotos e ajusta todas as imagens já inseridas sem deixar intervalos vazios.
               </p>
             </div>
           </PropertySection>
@@ -395,6 +484,11 @@ export function PropertiesPanel() {
         break;
     }
   };
+
+  const activeTab =
+    selectedClip.type === 'text' && tabState.clipId !== selectedClip.id
+      ? 'text'
+      : tabState.tab;
 
   const resolvedTab = (() => {
     if (activeTab === 'media' && selectedClip.type !== 'video' && selectedClip.type !== 'audio') return 'transform';
@@ -501,6 +595,82 @@ export function PropertiesPanel() {
         {/* Transform Tab */}
         {resolvedTab === 'transform' && (
           <div className="space-y-5">
+            {selectedClip.type === 'text' && (
+              <PropertySection title="Escrever / Editar Texto" icon={<Type size={13} className="text-amber-400" />}>
+                <div className="space-y-2.5 bg-zinc-950/60 p-3 rounded-lg border border-zinc-800/80">
+                  <textarea
+                    className="w-full bg-zinc-900 border border-zinc-700 rounded-md p-2.5 text-sm text-white focus:border-amber-400 outline-none min-h-[76px] resize-y"
+                    value={selectedClip.text || ''}
+                    onChange={(e) => handleUpdate({ text: e.target.value })}
+                    placeholder="Digite o texto que aparecerá no vídeo..."
+                  />
+                  <div className="flex justify-end">
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('text')}
+                      className="text-xs text-amber-400 hover:text-amber-300 font-semibold cursor-pointer"
+                    >
+                      Fonte, cor e alinhamento →
+                    </button>
+                  </div>
+                </div>
+              </PropertySection>
+            )}
+
+            {selectedClip.type === 'image' && (
+              <PropertySection title="Tempo da Imagem na Linha" icon={<Timer size={13} className="text-blue-400" />}>
+                <div className="space-y-3 bg-zinc-950/60 p-3 rounded-lg border border-zinc-800/80">
+                  <SliderField
+                    label="Duração desta Imagem"
+                    value={selectedClip.duration}
+                    min={0.5}
+                    max={60}
+                    step={0.5}
+                    formatValue={(v) => `${Number(v.toFixed(1))}s`}
+                    onChange={(val) => setClipDurationRipple(selectedClip.id, val)}
+                  />
+
+                  <div className="grid grid-cols-6 gap-1">
+                    {[2, 3, 5, 8, 10, 15].map((sec) => (
+                      <button
+                        key={sec}
+                        type="button"
+                        onClick={() => setClipDurationRipple(selectedClip.id, sec)}
+                        className={`py-1 rounded text-[11px] font-semibold transition-colors border cursor-pointer ${
+                          Math.abs(selectedClip.duration - sec) < 0.05
+                            ? 'bg-blue-600 border-blue-500 text-white'
+                            : 'bg-zinc-900 border-zinc-800 text-zinc-300 hover:bg-zinc-800 hover:text-white'
+                        }`}
+                      >
+                        {sec}s
+                      </button>
+                    ))}
+                  </div>
+
+                  <InputField
+                    label="Tempo exato (segundos)"
+                    value={Number(selectedClip.duration.toFixed(1))}
+                    step={0.5}
+                    onChange={(val) => {
+                      const parsed = parseFloat(val);
+                      if (!Number.isNaN(parsed) && parsed >= 0.2) {
+                        setClipDurationRipple(selectedClip.id, parsed);
+                      }
+                    }}
+                  />
+
+                  <button
+                    type="button"
+                    onClick={() => applyImageDurationToAll(selectedClip.duration, true)}
+                    className="w-full py-1.5 px-2.5 bg-zinc-800 hover:bg-zinc-700 rounded text-xs font-semibold text-zinc-200 hover:text-white transition-colors border border-zinc-700 flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <Timer size={12} className="text-blue-400" />
+                    <span>Aplicar {Number(selectedClip.duration.toFixed(1))}s em Todas as Imagens</span>
+                  </button>
+                </div>
+              </PropertySection>
+            )}
+
             {hasAudioTrack && (
               <PropertySection
                 title={selectedClip.type === 'video' ? 'Volume do Áudio do Vídeo' : 'Volume do Áudio'}
@@ -618,8 +788,22 @@ export function PropertiesPanel() {
                 </button>
               </div>
 
-              <div className="pt-2">
+              <div className="pt-2 space-y-3">
                 <SliderField label="Opacidade" value={selectedClip.opacity} min={0} max={1} step={0.01} onChange={(val) => handleUpdate({ opacity: val })} />
+
+                {selectedClip.type !== 'image' && (
+                  <InputField
+                    label="Duração na Linha (s)"
+                    value={Number(selectedClip.duration.toFixed(1))}
+                    step={0.5}
+                    onChange={(val) => {
+                      const parsed = parseFloat(val);
+                      if (!Number.isNaN(parsed) && parsed >= 0.2) {
+                        setClipDurationRipple(selectedClip.id, parsed);
+                      }
+                    }}
+                  />
+                )}
               </div>
             </PropertySection>
           </div>
@@ -851,7 +1035,7 @@ export function PropertiesPanel() {
                     label="Fade In (s)" 
                     value={selectedClip.fadeInDuration || 0} 
                     min={0} 
-                    max={4} 
+                    max={8} 
                     step={0.1} 
                     onChange={(val) => handleUpdate({ fadeInDuration: val })} 
                   />
@@ -859,7 +1043,7 @@ export function PropertiesPanel() {
                     label="Fade Out (s)" 
                     value={selectedClip.fadeOutDuration || 0} 
                     min={0} 
-                    max={4} 
+                    max={8} 
                     step={0.1} 
                     onChange={(val) => handleUpdate({ fadeOutDuration: val })} 
                   />
@@ -949,24 +1133,299 @@ export function PropertiesPanel() {
         {/* Text Tab */}
         {resolvedTab === 'text' && selectedClip.type === 'text' && (
           <div className="space-y-5">
-            <PropertySection title="Conteúdo do Texto" icon={<Type size={13} />}>
+            <PropertySection title="Escrever / Editar Texto" icon={<Type size={13} className="text-amber-400" />}>
               <div className="space-y-3 bg-zinc-950/60 p-3 rounded-lg border border-zinc-800/80">
-                <textarea 
-                  className="w-full bg-zinc-900 border border-zinc-700 rounded-md p-2 text-xs text-white focus:border-blue-500 outline-none min-h-[70px] resize-none"
-                  value={selectedClip.text || ''}
-                  onChange={(e) => handleUpdate({ text: e.target.value })}
-                  placeholder="Digite o texto aqui..."
+                <div className="space-y-1.5">
+                  <label className="text-xs text-zinc-300 uppercase font-semibold tracking-wide block">
+                    Texto na Tela
+                  </label>
+                  <textarea 
+                    ref={textInputRef}
+                    className="w-full bg-zinc-900 border border-zinc-700 rounded-md p-2.5 text-sm text-white focus:border-amber-400 outline-none min-h-[80px] resize-y"
+                    value={selectedClip.text || ''}
+                    onChange={(e) => handleUpdate({ text: e.target.value })}
+                    placeholder="Digite o texto que aparecerá no vídeo..."
+                  />
+                </div>
+              </div>
+            </PropertySection>
+
+            <PropertySection title="Estilos Prontos (1 Clique)" icon={<Sparkles size={13} className="text-amber-400" />}>
+              <div className="grid grid-cols-2 gap-2">
+                {[
+                  {
+                    id: 'classic',
+                    label: 'Clássico',
+                    sample: 'Título Limpo',
+                    style: {
+                      fontFamily: 'Plus Jakarta Sans',
+                      fontWeight: 'bold' as const,
+                      fontStyle: 'normal' as const,
+                      textTransform: 'none' as const,
+                      color: '#ffffff',
+                      strokeWidth: 0,
+                      textShadow: true,
+                      textShadowColor: 'rgba(0,0,0,0.85)',
+                      backgroundColor: undefined,
+                      letterSpacing: 0,
+                    },
+                  },
+                  {
+                    id: 'impact',
+                    label: 'Impacto',
+                    sample: 'MANCHETE',
+                    style: {
+                      fontFamily: 'Anton',
+                      fontWeight: 'normal' as const,
+                      fontStyle: 'normal' as const,
+                      textTransform: 'uppercase' as const,
+                      color: '#facc15',
+                      strokeColor: '#000000',
+                      strokeWidth: 6,
+                      textShadow: true,
+                      textShadowColor: '#000000',
+                      backgroundColor: undefined,
+                      letterSpacing: 1,
+                    },
+                  },
+                  {
+                    id: 'cinema',
+                    label: 'Cinema',
+                    sample: 'Elegante',
+                    style: {
+                      fontFamily: 'Playfair Display',
+                      fontWeight: 'bold' as const,
+                      fontStyle: 'italic' as const,
+                      textTransform: 'none' as const,
+                      color: '#f8fafc',
+                      strokeWidth: 0,
+                      textShadow: true,
+                      textShadowColor: 'rgba(0,0,0,0.9)',
+                      backgroundColor: undefined,
+                      letterSpacing: 3,
+                    },
+                  },
+                  {
+                    id: 'handwritten',
+                    label: 'Manuscrito',
+                    sample: 'Assinatura',
+                    style: {
+                      fontFamily: 'Pacifico',
+                      fontWeight: 'normal' as const,
+                      fontStyle: 'normal' as const,
+                      textTransform: 'none' as const,
+                      color: '#fbcfe8',
+                      strokeColor: '#831843',
+                      strokeWidth: 2,
+                      textShadow: true,
+                      textShadowColor: 'rgba(0,0,0,0.75)',
+                      backgroundColor: undefined,
+                      letterSpacing: 0,
+                    },
+                  },
+                  {
+                    id: 'neon',
+                    label: 'Neon Tech',
+                    sample: 'FUTURO',
+                    style: {
+                      fontFamily: 'Orbitron',
+                      fontWeight: 'bold' as const,
+                      fontStyle: 'normal' as const,
+                      textTransform: 'uppercase' as const,
+                      color: '#22d3ee',
+                      strokeColor: '#0284c7',
+                      strokeWidth: 3,
+                      textShadow: true,
+                      textShadowColor: '#06b6d4',
+                      backgroundColor: undefined,
+                      letterSpacing: 2,
+                    },
+                  },
+                  {
+                    id: 'badge',
+                    label: 'Tarja Escura',
+                    sample: 'LEGENDA',
+                    style: {
+                      fontFamily: 'Montserrat',
+                      fontWeight: 'bold' as const,
+                      fontStyle: 'normal' as const,
+                      textTransform: 'none' as const,
+                      color: '#ffffff',
+                      strokeWidth: 0,
+                      textShadow: false,
+                      backgroundColor: '#09090b',
+                      letterSpacing: 0.5,
+                    },
+                  },
+                ].map((preset) => (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => handleUpdate(preset.style)}
+                    className="p-2.5 rounded-lg bg-zinc-950/70 hover:bg-zinc-800 border border-zinc-800 hover:border-amber-500/60 text-left transition-all cursor-pointer flex flex-col gap-0.5"
+                  >
+                    <span
+                      className="text-sm truncate block"
+                      style={{
+                        fontFamily: preset.style.fontFamily,
+                        fontWeight: preset.style.fontWeight,
+                        fontStyle: preset.style.fontStyle,
+                        color: preset.style.color,
+                        textShadow: preset.style.textShadow ? '0 1px 4px rgba(0,0,0,0.9)' : undefined,
+                      }}
+                    >
+                      {preset.sample}
+                    </span>
+                    <span className="text-[10px] text-zinc-400 font-semibold uppercase tracking-wide">
+                      {preset.label}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </PropertySection>
+
+            <PropertySection title="Estilos de Letras (Fontes)" icon={<Type size={13} className="text-blue-400" />}>
+              <div className="space-y-3 bg-zinc-950/60 p-3 rounded-lg border border-zinc-800/80">
+                <div className="grid grid-cols-2 gap-1.5 max-h-52 overflow-y-auto pr-1 timeline-scrollbar">
+                  {[
+                    { family: 'Plus Jakarta Sans', tag: 'Moderna' },
+                    { family: 'Montserrat', tag: 'Geométrica' },
+                    { family: 'Bebas Neue', tag: 'Condensada' },
+                    { family: 'Anton', tag: 'Impacto' },
+                    { family: 'Oswald', tag: 'Manchete' },
+                    { family: 'Playfair Display', tag: 'Clássica' },
+                    { family: 'Pacifico', tag: 'Manuscrita' },
+                    { family: 'Dancing Script', tag: 'Caligrafia' },
+                    { family: 'Bangers', tag: 'Divertida' },
+                    { family: 'Orbitron', tag: 'Futurista' },
+                    { family: 'JetBrains Mono', tag: 'Máquina' },
+                    { family: 'Georgia', tag: 'Editorial' },
+                  ].map((font) => {
+                    const isActive = (selectedClip.fontFamily || 'Plus Jakarta Sans') === font.family;
+                    return (
+                      <button
+                        key={font.family}
+                        type="button"
+                        onClick={() => handleUpdate({ fontFamily: font.family })}
+                        className={`p-2 rounded-md border text-left transition-all cursor-pointer ${
+                          isActive
+                            ? 'bg-blue-600/20 border-blue-500 text-white shadow-sm'
+                            : 'bg-zinc-900/90 border-zinc-800 text-zinc-200 hover:border-zinc-700 hover:bg-zinc-800'
+                        }`}
+                      >
+                        <div className="text-sm truncate leading-tight" style={{ fontFamily: font.family }}>
+                          Abc 123
+                        </div>
+                        <div className="text-[10px] text-zinc-400 truncate mt-0.5">
+                          {font.family} · {font.tag}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Formatação: Negrito / Itálico / Sublinhado / Maiúsculas */}
+                <div className="space-y-1.5 pt-1">
+                  <span className="text-xs text-zinc-300 uppercase font-semibold tracking-wide block">
+                    Formatação da Letra
+                  </span>
+                  <div className="grid grid-cols-4 gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleUpdate({ fontWeight: selectedClip.fontWeight === 'bold' ? 'normal' : 'bold' })
+                      }
+                      className={`py-1.5 rounded border text-xs font-extrabold transition-colors cursor-pointer ${
+                        selectedClip.fontWeight === 'bold'
+                          ? 'bg-blue-600 border-blue-500 text-white'
+                          : 'bg-zinc-900 border-zinc-800 text-zinc-300 hover:text-white'
+                      }`}
+                      title="Negrito"
+                    >
+                      N
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleUpdate({ fontStyle: selectedClip.fontStyle === 'italic' ? 'normal' : 'italic' })
+                      }
+                      className={`py-1.5 rounded border text-xs italic font-serif transition-colors cursor-pointer ${
+                        selectedClip.fontStyle === 'italic'
+                          ? 'bg-blue-600 border-blue-500 text-white'
+                          : 'bg-zinc-900 border-zinc-800 text-zinc-300 hover:text-white'
+                      }`}
+                      title="Itálico"
+                    >
+                      I
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleUpdate({
+                          textDecoration: selectedClip.textDecoration === 'underline' ? 'none' : 'underline',
+                        })
+                      }
+                      className={`py-1.5 rounded border text-xs underline font-semibold transition-colors cursor-pointer ${
+                        selectedClip.textDecoration === 'underline'
+                          ? 'bg-blue-600 border-blue-500 text-white'
+                          : 'bg-zinc-900 border-zinc-800 text-zinc-300 hover:text-white'
+                      }`}
+                      title="Sublinhado"
+                    >
+                      S
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleUpdate({
+                          textTransform: selectedClip.textTransform === 'uppercase' ? 'none' : 'uppercase',
+                        })
+                      }
+                      className={`py-1.5 rounded border text-xs font-bold transition-colors cursor-pointer ${
+                        selectedClip.textTransform === 'uppercase'
+                          ? 'bg-blue-600 border-blue-500 text-white'
+                          : 'bg-zinc-900 border-zinc-800 text-zinc-300 hover:text-white'
+                      }`}
+                      title="Tudo em Maiúsculas"
+                    >
+                      AA
+                    </button>
+                  </div>
+                </div>
+
+                <SliderField
+                  label="Tamanho da Fonte"
+                  value={selectedClip.fontSize || 48}
+                  min={14}
+                  max={160}
+                  step={2}
+                  formatValue={(v) => `${Math.round(v)}px`}
+                  onChange={(val) => handleUpdate({ fontSize: val })}
+                />
+
+                <SliderField
+                  label="Espaçamento das Letras"
+                  value={selectedClip.letterSpacing ?? 0}
+                  min={-2}
+                  max={20}
+                  step={0.5}
+                  formatValue={(v) => `${Number(v.toFixed(1))}px`}
+                  onChange={(val) => handleUpdate({ letterSpacing: val })}
                 />
 
                 <div className="grid grid-cols-2 gap-2">
-                  <InputField label="Tamanho da Fonte" value={selectedClip.fontSize || 48} onChange={(val) => handleUpdate({ fontSize: parseInt(val) || 24 })} />
-                  
-                  <div className="flex flex-col gap-1">
-                    <span className="text-[10px] text-zinc-400 uppercase font-semibold">Cor do Texto</span>
-                    <div className="flex items-center gap-2">
+                  <InputField
+                    label="Tamanho exato (px)"
+                    value={selectedClip.fontSize || 48}
+                    onChange={(val) => handleUpdate({ fontSize: Math.max(8, parseInt(val) || 24) })}
+                  />
+
+                  <div className="flex flex-col gap-1.5">
+                    <span className="text-xs text-zinc-300 uppercase font-semibold tracking-wide">Cor do Texto</span>
+                    <div className="flex items-center gap-2 h-[34px]">
                       <input 
                         type="color" 
-                        className="w-8 h-7 bg-zinc-800 border border-zinc-700 rounded cursor-pointer"
+                        className="w-9 h-8 bg-zinc-800 border border-zinc-700 rounded cursor-pointer"
                         value={selectedClip.color || '#ffffff'}
                         onChange={(e) => handleUpdate({ color: e.target.value })}
                       />
@@ -975,34 +1434,149 @@ export function PropertiesPanel() {
                   </div>
                 </div>
 
+                <div className="flex items-center gap-1.5 pt-0.5">
+                  {['#ffffff', '#facc15', '#ef4444', '#3b82f6', '#22d3ee', '#10b981', '#000000'].map((swatch) => (
+                    <button
+                      key={swatch}
+                      type="button"
+                      onClick={() => handleUpdate({ color: swatch })}
+                      className={`w-6 h-6 rounded border transition-transform cursor-pointer ${
+                        (selectedClip.color || '#ffffff').toLowerCase() === swatch ? 'border-blue-400 scale-110 ring-1 ring-blue-400' : 'border-zinc-700'
+                      }`}
+                      style={{ backgroundColor: swatch }}
+                      title={`Cor ${swatch}`}
+                    />
+                  ))}
+                </div>
+
+                {/* Contorno, Sombra e Fundo */}
+                <div className="space-y-2.5 pt-2 border-t border-zinc-800/80">
+                  <SliderField
+                    label="Contorno (Borda)"
+                    value={selectedClip.strokeWidth ?? 0}
+                    min={0}
+                    max={14}
+                    step={0.5}
+                    formatValue={(v) => (v === 0 ? 'Sem borda' : `${Number(v.toFixed(1))}px`)}
+                    onChange={(val) =>
+                      handleUpdate({
+                        strokeWidth: val,
+                        strokeColor: selectedClip.strokeColor || '#000000',
+                      })
+                    }
+                  />
+
+                  {(selectedClip.strokeWidth ?? 0) > 0 && (
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs text-zinc-300 font-semibold">Cor do Contorno</span>
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="color"
+                          className="w-8 h-7 bg-zinc-800 border border-zinc-700 rounded cursor-pointer"
+                          value={selectedClip.strokeColor || '#000000'}
+                          onChange={(e) => handleUpdate({ strokeColor: e.target.value })}
+                        />
+                        <span className="text-xs font-mono text-zinc-300">{selectedClip.strokeColor || '#000000'}</span>
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="flex items-center justify-between gap-2 pt-0.5">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleUpdate({
+                          textShadow: !selectedClip.textShadow,
+                          textShadowColor: selectedClip.textShadowColor || 'rgba(0,0,0,0.85)',
+                        })
+                      }
+                      className={`flex-1 py-1.5 px-2.5 rounded border text-xs font-semibold transition-colors cursor-pointer ${
+                        selectedClip.textShadow
+                          ? 'bg-blue-600/25 border-blue-500 text-white'
+                          : 'bg-zinc-900 border-zinc-800 text-zinc-300 hover:text-white'
+                      }`}
+                    >
+                      {selectedClip.textShadow ? 'Sombra: Ativa' : 'Ativar Sombra'}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleUpdate({
+                          backgroundColor: selectedClip.backgroundColor ? undefined : '#09090b',
+                        })
+                      }
+                      className={`flex-1 py-1.5 px-2.5 rounded border text-xs font-semibold transition-colors cursor-pointer ${
+                        selectedClip.backgroundColor
+                          ? 'bg-blue-600/25 border-blue-500 text-white'
+                          : 'bg-zinc-900 border-zinc-800 text-zinc-300 hover:text-white'
+                      }`}
+                    >
+                      {selectedClip.backgroundColor ? 'Tarja: Ativa' : 'Ativar Tarja'}
+                    </button>
+                  </div>
+
+                  {selectedClip.backgroundColor && (
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs text-zinc-300 font-semibold">Cor da Tarja (Fundo)</span>
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="color"
+                          className="w-8 h-7 bg-zinc-800 border border-zinc-700 rounded cursor-pointer"
+                          value={selectedClip.backgroundColor}
+                          onChange={(e) => handleUpdate({ backgroundColor: e.target.value })}
+                        />
+                        <span className="text-xs font-mono text-zinc-300">{selectedClip.backgroundColor}</span>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
                 <div className="flex flex-col gap-1 pt-1">
-                  <span className="text-[10px] text-zinc-400 uppercase font-semibold">Alinhamento</span>
+                  <span className="text-xs text-zinc-300 uppercase font-semibold tracking-wide">Alinhamento</span>
                   <div className="flex items-center gap-1 bg-zinc-900 p-1 rounded border border-zinc-800">
                     <button 
+                      type="button"
                       onClick={() => handleUpdate({ textAlign: 'left' })}
-                      className={`flex-1 py-1 rounded flex items-center justify-center transition-colors ${
+                      className={`flex-1 py-1.5 rounded flex items-center justify-center transition-colors cursor-pointer ${
                         (selectedClip.textAlign || 'center') === 'left' ? 'bg-blue-600 text-white' : 'text-zinc-400 hover:text-white'
                       }`}
                     >
-                      <AlignLeft size={13} />
+                      <AlignLeft size={14} />
                     </button>
                     <button 
+                      type="button"
                       onClick={() => handleUpdate({ textAlign: 'center' })}
-                      className={`flex-1 py-1 rounded flex items-center justify-center transition-colors ${
+                      className={`flex-1 py-1.5 rounded flex items-center justify-center transition-colors cursor-pointer ${
                         (selectedClip.textAlign || 'center') === 'center' ? 'bg-blue-600 text-white' : 'text-zinc-400 hover:text-white'
                       }`}
                     >
-                      <AlignCenter size={13} />
+                      <AlignCenter size={14} />
                     </button>
                     <button 
+                      type="button"
                       onClick={() => handleUpdate({ textAlign: 'right' })}
-                      className={`flex-1 py-1 rounded flex items-center justify-center transition-colors ${
+                      className={`flex-1 py-1.5 rounded flex items-center justify-center transition-colors cursor-pointer ${
                         (selectedClip.textAlign || 'center') === 'right' ? 'bg-blue-600 text-white' : 'text-zinc-400 hover:text-white'
                       }`}
                     >
-                      <AlignRight size={13} />
+                      <AlignRight size={14} />
                     </button>
                   </div>
+                </div>
+
+                <div className="pt-1">
+                  <InputField
+                    label="Duração na Linha (s)"
+                    value={Number(selectedClip.duration.toFixed(1))}
+                    step={0.5}
+                    onChange={(val) => {
+                      const parsed = parseFloat(val);
+                      if (!Number.isNaN(parsed) && parsed >= 0.2) {
+                        setClipDurationRipple(selectedClip.id, parsed);
+                      }
+                    }}
+                  />
                 </div>
               </div>
             </PropertySection>

@@ -21,7 +21,7 @@ import {
   Check
 } from 'lucide-react';
 import { useVideoStore } from '@/store/useVideoStore';
-import { MediaAsset } from '@/types/video';
+import { MediaAsset, getAspectFitRect } from '@/types/video';
 import { 
   generateSyntheticAudio, 
   generateSyntheticVideo, 
@@ -88,7 +88,7 @@ const extractVideoThumbnail = (url: string): Promise<string> => {
 };
 
 export function MediaLibrary() {
-  const { assets, addAsset, removeAsset, project, addClip, insertAllAssets } = useVideoStore();
+  const { assets, addAsset, removeAsset, project, addClip, requestAddClips, insertAllAssets, defaultImageDuration, setSelectedClip, setCurrentTime } = useVideoStore();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [activeTab, setActiveTab] = useState<FilterTab>('all');
   const [viewMode, setViewMode] = useState<ViewMode>('grid');
@@ -117,23 +117,27 @@ export function MediaLibrary() {
       if (type === 'image') {
         const dimensions = await new Promise<{ width: number; height: number }>((resolve) => {
           const img = new window.Image();
-          img.src = url;
-          img.onload = () => resolve({ width: img.width, height: img.height });
+          img.onload = () => resolve({
+            width: img.naturalWidth || img.width || 1920,
+            height: img.naturalHeight || img.height || 1080
+          });
           img.onerror = () => resolve({ width: 1920, height: 1080 });
+          img.src = url;
         });
+        duration = defaultImageDuration;
         width = dimensions.width;
         height = dimensions.height;
         thumbnailUrl = url;
       } else if (type === 'video') {
         const dimensions = await new Promise<{ duration: number; width: number; height: number }>((resolve) => {
           const media = document.createElement('video');
-          media.src = url;
           media.onloadedmetadata = () => resolve({ 
             duration: Number.isFinite(media.duration) && media.duration > 0 ? media.duration : 5, 
             width: media.videoWidth || 1920, 
             height: media.videoHeight || 1080 
           });
           media.onerror = () => resolve({ duration: 5, width: 1920, height: 1080 });
+          media.src = url;
         });
         duration = dimensions.duration;
         width = dimensions.width;
@@ -142,11 +146,11 @@ export function MediaLibrary() {
       } else if (type === 'audio') {
         const dimensions = await new Promise<{ duration: number }>((resolve) => {
           const media = document.createElement('audio');
-          media.src = url;
           media.onloadedmetadata = () => resolve({ 
             duration: Number.isFinite(media.duration) && media.duration > 0 ? media.duration : 5 
           });
           media.onerror = () => resolve({ duration: 5 });
+          media.src = url;
         });
         duration = dimensions.duration;
       }
@@ -198,11 +202,16 @@ export function MediaLibrary() {
         });
       } else if (preset === 'title') {
         const textTrack = project.tracks.find(t => t.type === 'text') || project.tracks[0];
+        const trackClips = project.clips.filter(c => c.trackId === textTrack.id);
+        const startTime = trackClips.length > 0
+          ? Math.max(...trackClips.map(c => c.startTime + c.duration))
+          : 0;
+        const newId = crypto.randomUUID();
         addClip({
-          id: crypto.randomUUID(),
+          id: newId,
           assetId: 'text-asset',
           type: 'text',
-          startTime: 0,
+          startTime,
           duration: 5,
           offset: 0,
           trackId: textTrack.id,
@@ -226,12 +235,16 @@ export function MediaLibrary() {
           brightness: 1,
           contrast: 1,
           saturation: 1,
-          text: 'VÍDEO PROFISSIONAL',
+          text: 'Seu texto aqui',
           fontSize: 64,
           fontFamily: 'Plus Jakarta Sans',
           color: '#ffffff',
+          textAlign: 'center',
           effects: []
         });
+        setSelectedClip(newId);
+        setCurrentTime(startTime);
+        window.dispatchEvent(new CustomEvent('vtps-open-text-tab'));
       }
     } catch (e) {
       console.error('Error generating sample:', e);
@@ -252,7 +265,7 @@ export function MediaLibrary() {
         type: 'image',
         url: dataUrl,
         thumbnailUrl: dataUrl,
-        duration: 5,
+        duration: defaultImageDuration,
         width: 1920,
         height: 1080
       });
@@ -273,38 +286,52 @@ export function MediaLibrary() {
       ? Math.max(...trackClips.map(c => c.startTime + c.duration))
       : 0;
 
-    addClip({
-      id: crypto.randomUUID(),
-      assetId: asset.id,
-      type: asset.type,
-      startTime,
-      duration: asset.duration || 5,
-      offset: 0,
-      trackId: track.id,
-      zIndex: isAudio ? 0 : 1,
-      x: 0,
-      y: 0,
-      width: project.width,
-      height: project.height,
-      scale: 1,
-      rotation: 0,
-      opacity: 1,
-      volume: 1,
-      speed: 1,
-      muted: false,
-      fadeIn: 0,
-      fadeOut: 0,
-      brightness: 1,
-      contrast: 1,
-      saturation: 1,
-      effects: []
-    });
+    const fitRect = getAspectFitRect(
+      asset.width,
+      asset.height,
+      project.width,
+      project.height
+    );
+
+    const clipDuration =
+      asset.type === 'image' ? defaultImageDuration : (asset.duration || 5);
+
+    requestAddClips([
+      {
+        id: crypto.randomUUID(),
+        assetId: asset.id,
+        type: asset.type,
+        startTime,
+        duration: clipDuration,
+        offset: 0,
+        trackId: track.id,
+        zIndex: isAudio ? 0 : 1,
+        x: fitRect.x,
+        y: fitRect.y,
+        width: fitRect.width,
+        height: fitRect.height,
+        scale: 1,
+        rotation: 0,
+        opacity: 1,
+        volume: 1,
+        speed: 1,
+        muted: false,
+        fadeIn: 0,
+        fadeOut: 0,
+        brightness: 1,
+        contrast: 1,
+        saturation: 1,
+        effects: []
+      }
+    ]);
   };
 
   const handleInsertAllClick = () => {
-    insertAllAssets();
-    setJustInsertedAll(true);
-    setTimeout(() => setJustInsertedAll(false), 2000);
+    const insertedImmediately = insertAllAssets();
+    if (insertedImmediately) {
+      setJustInsertedAll(true);
+      setTimeout(() => setJustInsertedAll(false), 2000);
+    }
   };
 
   const filteredAssets = assets.filter(asset => {

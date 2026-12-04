@@ -6,6 +6,7 @@ import { MediaLibrary } from '@/components/MediaLibrary';
 import { PreviewPanel } from '@/components/PreviewPanel';
 import { PropertiesPanel } from '@/components/PropertiesPanel';
 import { Timeline } from '@/components/Timeline';
+import { DuplicateMediaDialog } from '@/components/DuplicateMediaDialog';
 import { GripHorizontal } from 'lucide-react';
 
 const subscribe = () => () => {};
@@ -104,6 +105,8 @@ export default function VideoEditorPage() {
           </div>
         </main>
       </div>
+
+      <DuplicateMediaDialog />
     </div>
   );
 }

@@ -84,7 +84,16 @@ export interface VideoClip {
   text?: string;
   fontSize?: number;
   fontFamily?: string;
+  fontWeight?: 'normal' | 'bold';
+  fontStyle?: 'normal' | 'italic';
+  textDecoration?: 'none' | 'underline';
+  textTransform?: 'none' | 'uppercase';
+  letterSpacing?: number;
   color?: string;
+  strokeColor?: string;
+  strokeWidth?: number;
+  textShadow?: boolean;
+  textShadowColor?: string;
   backgroundColor?: string;
   textAlign?: 'left' | 'center' | 'right';
   
@@ -115,5 +124,38 @@ export interface Project {
   tracks: Track[];
   clips: VideoClip[];
   lastModified: number;
+}
+
+export function getAspectFitRect(
+  mediaWidth: number | undefined,
+  mediaHeight: number | undefined,
+  canvasWidth: number,
+  canvasHeight: number
+): { x: number; y: number; width: number; height: number } {
+  const mw = mediaWidth && mediaWidth > 0 ? mediaWidth : canvasWidth;
+  const mh = mediaHeight && mediaHeight > 0 ? mediaHeight : canvasHeight;
+  const mediaRatio = mw / mh;
+  const canvasRatio = canvasWidth / canvasHeight;
+
+  let width: number;
+  let height: number;
+
+  if (mediaRatio > canvasRatio) {
+    width = canvasWidth;
+    height = width / mediaRatio;
+  } else {
+    height = canvasHeight;
+    width = height * mediaRatio;
+  }
+
+  const x = (canvasWidth - width) / 2;
+  const y = (canvasHeight - height) / 2;
+
+  return {
+    x: Math.round(x),
+    y: Math.round(y),
+    width: Math.max(2, Math.round(width)),
+    height: Math.max(2, Math.round(height)),
+  };
 }
 
