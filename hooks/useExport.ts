@@ -150,7 +150,9 @@ export function useExport() {
         const audioLabels: string[] = [];
         const validAudioClips = audioClips.filter(clip => {
           const asset = assets.find(a => a.id === clip.assetId);
-          return asset?.type === 'video' || asset?.type === 'audio';
+          const track = project.tracks.find(t => t.id === clip.trackId);
+          const effectiveVolume = (clip.muted || track?.muted) ? 0 : clip.volume * (track?.volume ?? 1);
+          return (asset?.type === 'video' || asset?.type === 'audio') && effectiveVolume > 0;
         });
 
         if (validAudioClips.length > 0) {
@@ -159,10 +161,12 @@ export function useExport() {
             const inputIdx = assetToInputIdx.get(clip.assetId);
             if (inputIdx === undefined) return;
 
+            const track = project.tracks.find(t => t.id === clip.trackId);
+            const effectiveVolume = (clip.muted || track?.muted) ? 0 : clip.volume * (track?.volume ?? 1);
             const audioLabel = `a${index}`;
             const delayMs = Math.round(clip.startTime * 1000);
             
-            let audioFilters = `atrim=start=${clip.offset}:end=${clip.offset + clip.duration},asetpts=PTS-STARTPTS,aresample=44100,volume=${clip.volume}`;
+            let audioFilters = `atrim=start=${clip.offset}:end=${clip.offset + clip.duration},asetpts=PTS-STARTPTS,aresample=44100,volume=${effectiveVolume.toFixed(3)}`;
             
             if (clip.fadeInDuration && clip.fadeInDuration > 0) {
               audioFilters += `,afade=t=in:st=0:d=${clip.fadeInDuration}`;

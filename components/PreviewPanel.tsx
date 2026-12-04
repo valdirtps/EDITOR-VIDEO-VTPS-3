@@ -439,6 +439,30 @@ interface KonvaClipProps {
   playbackSpeed: number;
 }
 
+let sharedAudioCtx: AudioContext | null = null;
+function getSharedAudioContext(): AudioContext | null {
+  if (typeof window === 'undefined') return null;
+  if (!sharedAudioCtx) {
+    const Ctor =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (Ctor) {
+      sharedAudioCtx = new Ctor();
+    }
+  }
+  return sharedAudioCtx;
+}
+
+function canUseWebAudioGain(url: string): boolean {
+  if (typeof window === 'undefined') return false;
+  return (
+    url.startsWith('blob:') ||
+    url.startsWith('data:') ||
+    url.startsWith('/') ||
+    url.startsWith(window.location.origin)
+  );
+}
+
 function KonvaClip({
   clip,
   isActive,
@@ -457,6 +481,8 @@ function KonvaClip({
   const [mediaElement, setMediaElement] = useState<HTMLImageElement | HTMLVideoElement | null>(null);
   const mediaRef = useRef<HTMLVideoElement | HTMLAudioElement | null>(null);
   const imageRef = useRef<any>(null);
+  const gainNodeRef = useRef<GainNode | null>(null);
+  const sourceNodeRef = useRef<MediaElementAudioSourceNode | null>(null);
 
   const latestStateRef = useRef({
     currentTime,
@@ -582,6 +608,22 @@ function KonvaClip({
         el.pause();
         el.removeAttribute('src');
         el.load();
+        if (sourceNodeRef.current) {
+          try {
+            sourceNodeRef.current.disconnect();
+          } catch {
+            // ignore disconnect errors
+          }
+          sourceNodeRef.current = null;
+        }
+        if (gainNodeRef.current) {
+          try {
+            gainNodeRef.current.disconnect();
+          } catch {
+            // ignore disconnect errors
+          }
+          gainNodeRef.current = null;
+        }
         if (mediaRef.current === el) {
           mediaRef.current = null;
         }
@@ -619,8 +661,35 @@ function KonvaClip({
       const effectiveMuted = clip.muted || trackMuted;
       if (media.muted !== effectiveMuted) media.muted = effectiveMuted;
 
-      const clampedVolume = Math.max(0, Math.min(1, clip.volume * trackVolume * fadeFactor));
-      if (Math.abs(media.volume - clampedVolume) > 0.01) media.volume = clampedVolume;
+      const targetVolume = Math.max(0, clip.volume * trackVolume * fadeFactor);
+
+      // Use Web Audio GainNode lazily when volume boost (> 100%) is requested on local/CORS-safe media
+      if (!gainNodeRef.current && targetVolume > 1 && assetUrl && canUseWebAudioGain(assetUrl)) {
+        const ctx = getSharedAudioContext();
+        if (ctx) {
+          try {
+            const source = ctx.createMediaElementSource(media);
+            const gainNode = ctx.createGain();
+            source.connect(gainNode);
+            gainNode.connect(ctx.destination);
+            sourceNodeRef.current = source;
+            gainNodeRef.current = gainNode;
+          } catch {
+            // Fallback to native HTMLMediaElement volume clamping
+          }
+        }
+      }
+
+      if (gainNodeRef.current) {
+        if (isPlaying && sharedAudioCtx?.state === 'suspended') {
+          sharedAudioCtx.resume().catch(() => {});
+        }
+        media.volume = 1;
+        gainNodeRef.current.gain.value = effectiveMuted ? 0 : targetVolume;
+      } else {
+        const clampedVolume = Math.max(0, Math.min(1, targetVolume));
+        if (Math.abs(media.volume - clampedVolume) > 0.01) media.volume = clampedVolume;
+      }
 
       const effectiveRate = clip.speed * playbackSpeed;
       if (media.playbackRate !== effectiveRate) media.playbackRate = effectiveRate;
@@ -664,6 +733,7 @@ function KonvaClip({
     }
   }, [
     isActive,
+    assetUrl,
     mediaElement,
     currentTime,
     isPlaying,

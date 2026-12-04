@@ -4,6 +4,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import { 
   Type, 
   Volume2, 
+  VolumeX,
   Move, 
   RotateCw, 
   Layers, 
@@ -193,6 +194,14 @@ export function PropertiesPanel() {
   const selectedClip = project.clips.find(c => c.id === selectedClipId);
   const [globalTransOut, setGlobalTransOut] = useState<TransitionType | 'random'>('crossfade');
   const [activeTab, setActiveTab] = useState<'transform' | 'transitions' | 'media' | 'color' | 'text'>('transform');
+
+  useEffect(() => {
+    const handleOpenAudioTab = () => {
+      setActiveTab('media');
+    };
+    window.addEventListener('vtps-open-audio-tab', handleOpenAudioTab);
+    return () => window.removeEventListener('vtps-open-audio-tab', handleOpenAudioTab);
+  }, []);
 
   const triggerPreview = (time: number) => {
     setCurrentTime(time);
@@ -387,6 +396,23 @@ export function PropertiesPanel() {
     }
   };
 
+  const resolvedTab = (() => {
+    if (activeTab === 'media' && selectedClip.type !== 'video' && selectedClip.type !== 'audio') return 'transform';
+    if (activeTab === 'color' && selectedClip.type !== 'video' && selectedClip.type !== 'image') return 'transform';
+    if (activeTab === 'text' && selectedClip.type !== 'text') return 'transform';
+    return activeTab;
+  })();
+
+  const hasAudioTrack = selectedClip.type === 'video' || selectedClip.type === 'audio';
+  const isClipMuted = Boolean(selectedClip.muted) || selectedClip.volume === 0;
+  const volumePresets = [
+    { label: 'Mudo', value: 0, muted: true },
+    { label: '50%', value: 0.5, muted: false },
+    { label: '100%', value: 1, muted: false },
+    { label: '150%', value: 1.5, muted: false },
+    { label: '200%', value: 2, muted: false },
+  ];
+
   return (
     <div className="flex flex-col h-full bg-zinc-900 select-none overflow-y-auto timeline-scrollbar">
       {/* Header with Clip Info & Quick Actions */}
@@ -425,7 +451,7 @@ export function PropertiesPanel() {
         <button
           onClick={() => setActiveTab('transform')}
           className={`py-2 px-3 border-b-2 transition-colors whitespace-nowrap ${
-            activeTab === 'transform' ? 'border-blue-500 text-white font-semibold' : 'border-transparent hover:text-zinc-200'
+            resolvedTab === 'transform' ? 'border-blue-500 text-white font-semibold' : 'border-transparent hover:text-zinc-200'
           }`}
         >
           Transformar
@@ -433,16 +459,16 @@ export function PropertiesPanel() {
         <button
           onClick={() => setActiveTab('transitions')}
           className={`py-2 px-3 border-b-2 transition-colors whitespace-nowrap ${
-            activeTab === 'transitions' ? 'border-blue-500 text-white font-semibold' : 'border-transparent hover:text-zinc-200'
+            resolvedTab === 'transitions' ? 'border-blue-500 text-white font-semibold' : 'border-transparent hover:text-zinc-200'
           }`}
         >
           Transições
         </button>
-        {(selectedClip.type === 'video' || selectedClip.type === 'audio') && (
+        {hasAudioTrack && (
           <button
             onClick={() => setActiveTab('media')}
             className={`py-2 px-3 border-b-2 transition-colors whitespace-nowrap ${
-              activeTab === 'media' ? 'border-blue-500 text-white font-semibold' : 'border-transparent hover:text-zinc-200'
+              resolvedTab === 'media' ? 'border-blue-500 text-white font-semibold' : 'border-transparent hover:text-zinc-200'
             }`}
           >
             Áudio
@@ -452,7 +478,7 @@ export function PropertiesPanel() {
           <button
             onClick={() => setActiveTab('color')}
             className={`py-2 px-3 border-b-2 transition-colors whitespace-nowrap ${
-              activeTab === 'color' ? 'border-blue-500 text-white font-semibold' : 'border-transparent hover:text-zinc-200'
+              resolvedTab === 'color' ? 'border-blue-500 text-white font-semibold' : 'border-transparent hover:text-zinc-200'
             }`}
           >
             Filtros
@@ -462,7 +488,7 @@ export function PropertiesPanel() {
           <button
             onClick={() => setActiveTab('text')}
             className={`py-2 px-3 border-b-2 transition-colors whitespace-nowrap ${
-              activeTab === 'text' ? 'border-blue-500 text-white font-semibold' : 'border-transparent hover:text-zinc-200'
+              resolvedTab === 'text' ? 'border-blue-500 text-white font-semibold' : 'border-transparent hover:text-zinc-200'
             }`}
           >
             Texto
@@ -473,8 +499,78 @@ export function PropertiesPanel() {
       {/* Tab Content */}
       <div className="p-4 space-y-6">
         {/* Transform Tab */}
-        {activeTab === 'transform' && (
+        {resolvedTab === 'transform' && (
           <div className="space-y-5">
+            {hasAudioTrack && (
+              <PropertySection
+                title={selectedClip.type === 'video' ? 'Volume do Áudio do Vídeo' : 'Volume do Áudio'}
+                icon={isClipMuted ? <VolumeX size={13} className="text-rose-400" /> : <Volume2 size={13} className="text-blue-400" />}
+              >
+                <div className="space-y-3 bg-zinc-950/60 p-3 rounded-lg border border-zinc-800/80">
+                  <div className="flex items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (selectedClip.muted && selectedClip.volume === 0) {
+                          handleUpdate({ muted: false, volume: 1 });
+                        } else {
+                          handleUpdate({ muted: !selectedClip.muted });
+                        }
+                      }}
+                      className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded text-xs font-semibold border transition-colors cursor-pointer ${
+                        isClipMuted
+                          ? 'bg-rose-500/20 border-rose-500/40 text-rose-200 hover:bg-rose-500/30'
+                          : 'bg-zinc-800 border-zinc-700 text-zinc-200 hover:bg-zinc-700'
+                      }`}
+                    >
+                      {isClipMuted ? <VolumeX size={13} /> : <Volume2 size={13} />}
+                      <span>{isClipMuted ? 'Áudio Silenciado' : 'Silenciar Vídeo'}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('media')}
+                      className="text-xs text-blue-400 hover:text-blue-300 font-semibold cursor-pointer"
+                    >
+                      Mais opções →
+                    </button>
+                  </div>
+
+                  <SliderField
+                    label="Volume"
+                    value={selectedClip.muted ? 0 : selectedClip.volume}
+                    min={0}
+                    max={2}
+                    step={0.05}
+                    formatValue={(v) => (selectedClip.muted || v === 0 ? 'Mudo (0%)' : `${Math.round(v * 100)}%`)}
+                    onChange={(val) => handleUpdate({ volume: val, muted: val === 0 })}
+                  />
+
+                  <div className="grid grid-cols-5 gap-1 pt-0.5">
+                    {volumePresets.map((preset) => {
+                      const active = preset.muted
+                        ? isClipMuted
+                        : !selectedClip.muted && Math.abs(selectedClip.volume - preset.value) < 0.01;
+                      return (
+                        <button
+                          key={preset.label}
+                          type="button"
+                          onClick={() => handleUpdate({ volume: preset.value, muted: preset.muted })}
+                          className={`py-1 rounded text-[11px] font-semibold transition-colors border cursor-pointer ${
+                            active
+                              ? 'bg-blue-600 border-blue-500 text-white'
+                              : 'bg-zinc-900 border-zinc-800 text-zinc-300 hover:bg-zinc-800 hover:text-white'
+                          }`}
+                        >
+                          {preset.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </PropertySection>
+            )}
+
             <PropertySection title="Posicionamento e Escala" icon={<Move size={13} />}>
               <div className="grid grid-cols-2 gap-2.5">
                 <InputField label="Posição X" value={Math.round(selectedClip.x)} onChange={(val) => handleUpdate({ x: parseFloat(val) || 0 })} />
@@ -530,7 +626,7 @@ export function PropertiesPanel() {
         )}
 
         {/* Transitions Tab */}
-        {activeTab === 'transitions' && (
+        {resolvedTab === 'transitions' && (
           <div className="space-y-5">
             {/* Transition Out */}
             <PropertySection title="Transição de Saída (Fim)" icon={<ArrowLeftRight size={13} />}>
@@ -693,18 +789,62 @@ export function PropertiesPanel() {
         )}
 
         {/* Media & Audio Tab */}
-        {activeTab === 'media' && (selectedClip.type === 'video' || selectedClip.type === 'audio') && (
+        {resolvedTab === 'media' && hasAudioTrack && (
           <div className="space-y-5">
-            <PropertySection title="Volume e Fade" icon={<Volume2 size={13} />}>
+            <PropertySection title="Volume e Fade do Áudio" icon={isClipMuted ? <VolumeX size={13} className="text-rose-400" /> : <Volume2 size={13} className="text-blue-400" />}>
               <div className="space-y-3 bg-zinc-950/60 p-3 rounded-lg border border-zinc-800/80">
+                <div className="flex items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (selectedClip.muted && selectedClip.volume === 0) {
+                        handleUpdate({ muted: false, volume: 1 });
+                      } else {
+                        handleUpdate({ muted: !selectedClip.muted });
+                      }
+                    }}
+                    className={`w-full flex items-center justify-center gap-2 py-1.5 px-3 rounded text-xs font-semibold border transition-colors cursor-pointer ${
+                      isClipMuted
+                        ? 'bg-rose-500/20 border-rose-500/40 text-rose-200 hover:bg-rose-500/30'
+                        : 'bg-zinc-800 border-zinc-700 text-zinc-200 hover:bg-zinc-700'
+                    }`}
+                  >
+                    {isClipMuted ? <VolumeX size={13} /> : <Volume2 size={13} />}
+                    <span>{isClipMuted ? 'Áudio Silenciado (Clique para Ativar)' : 'Silenciar Áudio deste Clipe'}</span>
+                  </button>
+                </div>
+
                 <SliderField 
                   label="Volume" 
-                  value={selectedClip.volume} 
+                  value={selectedClip.muted ? 0 : selectedClip.volume} 
                   min={0} 
                   max={2} 
                   step={0.05} 
-                  onChange={(val) => handleUpdate({ volume: val })} 
+                  formatValue={(v) => (selectedClip.muted || v === 0 ? 'Mudo (0%)' : `${Math.round(v * 100)}%`)}
+                  onChange={(val) => handleUpdate({ volume: val, muted: val === 0 })} 
                 />
+
+                <div className="grid grid-cols-5 gap-1">
+                  {volumePresets.map((preset) => {
+                    const active = preset.muted
+                      ? isClipMuted
+                      : !selectedClip.muted && Math.abs(selectedClip.volume - preset.value) < 0.01;
+                    return (
+                      <button
+                        key={preset.label}
+                        type="button"
+                        onClick={() => handleUpdate({ volume: preset.value, muted: preset.muted })}
+                        className={`py-1 rounded text-[11px] font-semibold transition-colors border cursor-pointer ${
+                          active
+                            ? 'bg-blue-600 border-blue-500 text-white'
+                            : 'bg-zinc-900 border-zinc-800 text-zinc-300 hover:bg-zinc-800 hover:text-white'
+                        }`}
+                      >
+                        {preset.label}
+                      </button>
+                    );
+                  })}
+                </div>
 
                 <div className="grid grid-cols-2 gap-2 pt-1">
                   <SliderField 
@@ -739,11 +879,11 @@ export function PropertiesPanel() {
                     onClick={() => {
                       project.clips.forEach(c => {
                         if (c.type === 'video' || c.type === 'audio') {
-                          updateClip(c.id, { volume: selectedClip.volume });
+                          updateClip(c.id, { volume: selectedClip.volume, muted: Boolean(selectedClip.muted) });
                         }
                       });
                     }}
-                    className="w-full py-1.5 bg-zinc-800 hover:bg-zinc-700 rounded text-[10px] font-semibold text-zinc-300 hover:text-white transition-colors border border-zinc-700"
+                    className="w-full py-1.5 bg-zinc-800 hover:bg-zinc-700 rounded text-xs font-semibold text-zinc-200 hover:text-white transition-colors border border-zinc-700 cursor-pointer"
                   >
                     Aplicar este volume a todos os clipes
                   </button>
@@ -761,7 +901,7 @@ export function PropertiesPanel() {
                           });
                         }
                       }}
-                      className="w-full py-1.5 bg-blue-600/20 hover:bg-blue-600/30 text-blue-300 rounded text-[10px] font-semibold transition-colors border border-blue-500/30"
+                      className="w-full py-1.5 bg-blue-600/20 hover:bg-blue-600/30 text-blue-300 rounded text-xs font-semibold transition-colors border border-blue-500/30 cursor-pointer"
                     >
                       Ajustar Duração ao Projeto (+ Fade Out)
                     </button>
@@ -773,7 +913,7 @@ export function PropertiesPanel() {
         )}
 
         {/* Color & Filters Tab */}
-        {activeTab === 'color' && (
+        {resolvedTab === 'color' && (
           <div className="space-y-5">
             <PropertySection title="Presets de Cor (Color Grading)" icon={<Sparkles size={13} />}>
               <div className="grid grid-cols-2 gap-2">
@@ -807,7 +947,7 @@ export function PropertiesPanel() {
         )}
 
         {/* Text Tab */}
-        {activeTab === 'text' && selectedClip.type === 'text' && (
+        {resolvedTab === 'text' && selectedClip.type === 'text' && (
           <div className="space-y-5">
             <PropertySection title="Conteúdo do Texto" icon={<Type size={13} />}>
               <div className="space-y-3 bg-zinc-950/60 p-3 rounded-lg border border-zinc-800/80">
@@ -902,12 +1042,30 @@ function InputField({ label, value, onChange, step = 1 }: { label: string; value
   );
 }
 
-function SliderField({ label, value, min, max, step, onChange }: { label: string; value: number; min: number; max: number; step: number; onChange: (val: number) => void }) {
+function SliderField({
+  label,
+  value,
+  min,
+  max,
+  step,
+  onChange,
+  formatValue,
+}: {
+  label: string;
+  value: number;
+  min: number;
+  max: number;
+  step: number;
+  onChange: (val: number) => void;
+  formatValue?: (val: number) => string;
+}) {
   return (
     <div className="flex flex-col gap-1.5">
       <div className="flex items-center justify-between text-xs">
         <span className="text-zinc-300 uppercase font-semibold tracking-wide">{label}</span>
-        <span className="text-zinc-100 font-mono font-bold tabular-nums">{value.toFixed(2)}</span>
+        <span className="text-zinc-100 font-mono font-bold tabular-nums">
+          {formatValue ? formatValue(value) : value.toFixed(2)}
+        </span>
       </div>
       <input 
         type="range" 

@@ -575,7 +575,17 @@ function TrackHeader({ track }: { track: Track }) {
           <span className="text-sm font-semibold text-zinc-100 truncate">{track.name}</span>
         </div>
 
-        <div className="flex items-center gap-1.5 shrink-0">
+        <div className="flex items-center gap-1 shrink-0">
+          {(track.type === 'video' || track.type === 'audio') && (
+            <button
+              onClick={() => updateTrack(track.id, { muted: !track.muted })}
+              className={`p-1.5 rounded transition-colors ${track.muted ? 'text-rose-400 bg-rose-400/15' : 'text-zinc-400 hover:text-zinc-200'}`}
+              title={track.muted ? "Ativar áudio da trilha" : "Silenciar trilha"}
+            >
+              {track.muted ? <VolumeX size={13} /> : <Volume2 size={13} />}
+            </button>
+          )}
+
           <button 
             onClick={() => updateTrack(track.id, { locked: !track.locked })}
             className={`p-1.5 rounded transition-colors ${track.locked ? 'text-amber-400 bg-amber-400/10' : 'text-zinc-400 hover:text-zinc-200'}`}
@@ -765,6 +775,11 @@ function TimelineClip({
     }
   };
 
+  const clipWidth = Math.max(12, clip.duration * pixelsPerSecond);
+  const hasAudioControls = clip.type === 'video' || clip.type === 'audio';
+  const isClipMuted = Boolean(clip.muted) || clip.volume === 0;
+  const volumePercent = Math.round(clip.volume * 100);
+
   return (
     <div 
       onMouseDown={handleMouseDown}
@@ -774,10 +789,10 @@ function TimelineClip({
       }`}
       style={{ 
         left: clip.startTime * pixelsPerSecond, 
-        width: Math.max(12, clip.duration * pixelsPerSecond) 
+        width: clipWidth 
       }}
     >
-      <div className="flex-1 flex items-center px-2.5 gap-2 overflow-hidden relative">
+      <div className={`flex-1 flex items-center gap-1.5 overflow-hidden relative ${isSelected ? 'px-3' : 'px-2.5'}`}>
         {clip.type === 'video' ? (
           <Scissors size={12} className="shrink-0 text-blue-400" />
         ) : clip.type === 'audio' ? (
@@ -788,10 +803,69 @@ function TimelineClip({
           <ImageIcon size={12} className="shrink-0 text-zinc-400" />
         )}
 
-        <span className="text-xs font-semibold truncate text-zinc-100">
+        <span className="text-xs font-semibold truncate text-zinc-100 min-w-0 flex-1">
           {clip.type === 'text' ? (clip.text || 'Texto') : (asset?.name || 'Clipe')}
         </span>
 
+        {/* Inline Video/Audio Volume & Mute Control */}
+        {hasAudioControls && clipWidth >= 88 && (
+          <div
+            className="flex items-center gap-1 shrink-0 bg-zinc-950/75 border border-zinc-700/70 rounded px-1.5 py-0.5 z-10"
+            onMouseDown={(e) => e.stopPropagation()}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                if (clip.muted && clip.volume === 0) {
+                  updateClip(clip.id, { muted: false, volume: 1 });
+                } else {
+                  updateClip(clip.id, { muted: !clip.muted });
+                }
+              }}
+              className={`p-0.5 rounded transition-colors cursor-pointer ${
+                isClipMuted ? 'text-rose-400 hover:text-rose-300' : 'text-zinc-300 hover:text-white'
+              }`}
+              title={isClipMuted ? 'Ativar áudio do clipe' : 'Silenciar áudio do clipe'}
+            >
+              {isClipMuted ? <VolumeX size={11} /> : <Volume2 size={11} />}
+            </button>
+
+            {clipWidth >= 195 && (
+              <input
+                type="range"
+                min={0}
+                max={2}
+                step={0.05}
+                value={clip.muted ? 0 : clip.volume}
+                onChange={(e) => {
+                  const val = parseFloat(e.target.value);
+                  updateClip(clip.id, { volume: val, muted: val === 0 }, false);
+                }}
+                onMouseUp={() => updateClip(clip.id, {}, true)}
+                onTouchEnd={() => updateClip(clip.id, {}, true)}
+                className="w-12 h-1 accent-blue-400 cursor-pointer"
+                title={`Volume do áudio: ${isClipMuted ? 'Mudo' : `${volumePercent}%`}`}
+              />
+            )}
+
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setSelectedClip(clip.id);
+                window.dispatchEvent(new CustomEvent('vtps-open-audio-tab'));
+              }}
+              className={`text-[10px] font-mono font-bold tabular-nums leading-none cursor-pointer ${
+                isClipMuted ? 'text-rose-300' : volumePercent > 100 ? 'text-amber-300' : 'text-zinc-200 hover:text-blue-300'
+              }`}
+              title="Abrir ajustes detalhados de áudio"
+            >
+              {isClipMuted ? 'Mudo' : `${volumePercent}%`}
+            </button>
+          </div>
+        )}
         
         {/* Transition Out indicator */}
         {clip.transitionOut && clip.transitionOut.type !== 'none' && (
